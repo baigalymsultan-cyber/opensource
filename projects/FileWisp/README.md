@@ -49,6 +49,7 @@ Sender browser                     Receiver browser
 - Control messages are JSON (`salt`, `manifest`, `ack`, `done`, `error`); file data is binary frames `[1-byte kind][4-byte index][payload]`.
 - The sender is stop-and-wait per chunk: the resume point is always exact.
 - The sender arms a watchdog: 30 seconds without an ACK aborts the transfer (`error.code = 'stalled'`) and closes the data channel, so a vanished receiver cannot hang the sender.
+- If the receiver's channel drops mid-transfer, the sender fails the session immediately (`error.code = 'connection-lost'`) instead of waiting out the watchdog — a legitimate reconnect is accepted right away rather than answered with `busy` for up to 30 seconds. Note a resume is not automatic: reconnecting restarts the transfer from the beginning.
 - WebRTC encrypts the transport (DTLS-SRTP) out of the box. The optional password adds a second, independent AES-256-GCM layer, so even a compromised relay or intercepted transport shows nothing readable — and doubles as access control.
 
 ## Self-hosting TURN (optional)

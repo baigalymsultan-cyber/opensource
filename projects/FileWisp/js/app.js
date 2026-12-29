@@ -88,26 +88,33 @@ function setProgress(done, total, prefix = '') {
   track.setAttribute('aria-valuenow', String(pct));
   track.setAttribute('aria-valuetext', `${pct}% (${done}/${total})`);
 }
-
-async function watchConnection(pc) {
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 2000));
-    if (pc.connectionState === 'closed' || pc.connectionState === 'failed') return;
-    try {
-      const stats = await pc.getStats();
-      let type = null;
-      stats.forEach((rep) => {
-        if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && rep.nominated) {
-          const local = stats.get(rep.localCandidateId);
-          if (local && local.candidateType) type = local.candidateType;
-        }
-      });
-      if (type === 'relay') $('conn-type').textContent = t(state.lang, 'connRelay');
-      else if (type) $('conn-type').textContent = t(state.lang, 'connDirect');
-    } catch {
-      return;
+function watchConnection(pc, onLost) {
+  let stopped = false;
+  (async () => {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (stopped) return;
+      if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
+        onLost?.(); // surface the drop even when no 'close' event arrives
+        return;
+      }
+      try {
+        const stats = await pc.getStats();
+        let type = null;
+        stats.forEach((rep) => {
+          if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && rep.nominated) {
+            const local = stats.get(rep.localCandidateId);
+            if (local && local.candidateType) type = local.candidateType;
+          }
+        });
+        if (type === 'relay') $('conn-type').textContent = t(state.lang, 'connRelay');
+        else if (type) $('conn-type').textContent = t(state.lang, 'connDirect');
+      } catch {
+        return;
+      }
     }
-  }
+  })();
+  return () => { stopped = true; }; // stop polling when the transfer ends
 }
 
 // ---- Sender flow ----
@@ -150,7 +157,13 @@ async function createLink() {
     conn.on('open', async () => {
       conn.binaryType = 'arraybuffer';
       setStatus('receiverConnected');
-      watchConnection(peer);
+      const stopWatch = watchConnection(peer, () => {
+        // Peer connection failed without a channel 'close' event (ICE death):
+        // fail the session immediately rather than waiting for the watchdog.
+        if (state.session?.state === SESSION_STATE.ACTIVE) {
+          state.session.fail('connection-lost', 'peer connection failed');
+        }
+      });
       const channel = adaptConn(conn);
       const senderSession = new SenderSession(channel, state.file, {
         password: password || null,
@@ -165,10 +178,17 @@ async function createLink() {
         console.error(e);
         setStatus('errorGeneric', 'error');
       } finally {
+        stopWatch(); // transfer over: stop the getStats polling
         state.session = null; // new peers are accepted again
       }
     });
     conn.on('close', () => {
+      // The receiver vanished mid-transfer: fail the session at once so a
+      // legitimate reconnect is not declined with `busy` until the
+      // 30 s watchdog fires.
+      if (state.session?.state === SESSION_STATE.ACTIVE) {
+        state.session.fail('connection-lost', 'receiver connection lost');
+      }
       if (!$('status').classList.contains('ok')) setStatus('linkExpired', 'error');
     });
   });
@@ -205,6 +225,7 @@ async function receiveFlow() {
     },
     getPassword: () => promptPassword(),
     oncomplete: () => {
+      stopReceiverWatch(); // transfer over: stop the getStats polling
       setStatus('transferComplete', 'ok', 'recv-');
       const blob = receiver.getFile();
       if (!blob) return;
@@ -217,17 +238,19 @@ async function receiveFlow() {
     },
   });
   window.__filewispReceiver = receiver; // for debugging
+  let stopReceiverWatch = () => {}; // set once the connection opens
   const iceServers = loadIceServers();
   const peer = new Peer(peerOptions(iceServers));
   peer.on('open', () => {
     const conn = peer.connect(peerId, { reliable: true });
     conn.on('open', () => {
       conn.binaryType = 'arraybuffer';
-      watchConnection(peer);
+      stopReceiverWatch = watchConnection(peer);
       wireChannel(adaptConn(conn), receiver);
     });
   });
   peer.on('error', (err) => {
+    stopReceiverWatch();
     console.error(err);
     setStatus('linkExpired', 'error', 'recv-');
   });
@@ -266,6 +289,10 @@ function initDropZone() {
   zone.setAttribute('role', 'button');
   zone.setAttribute('tabindex', '0');
   zone.setAttribute('aria-label', t(state.lang, 'pickFile'));
+  // The input lives inside the zone: a click on it bubbles to the zone's
+  // handler, which calls input.click() again — the dialog opens twice (and
+  // can recurse). Swallow clicks that originate on the input itself.
+  input.addEventListener('click', (e) => e.stopPropagation());
   const activate = () => input.click();
   zone.addEventListener('click', activate);
   zone.addEventListener('keydown', (e) => {
