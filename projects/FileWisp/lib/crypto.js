@@ -6,6 +6,10 @@
 const IV_LENGTH = 12;
 const DEFAULT_ITERATIONS = 250_000;
 
+// WebCrypto: globalThis.crypto in browsers and Node 19+; on Node 18 it must be
+// pulled from node:crypto.
+const webcrypto = globalThis.crypto ?? (await import('node:crypto')).webcrypto;
+
 /** Derive an AES-256-GCM CryptoKey from a password and salt. */
 export async function deriveKey(password, salt, iterations = DEFAULT_ITERATIONS) {
   if (!password || typeof password !== 'string' || password.length === 0) {
@@ -14,14 +18,14 @@ export async function deriveKey(password, salt, iterations = DEFAULT_ITERATIONS)
   if (!(salt instanceof Uint8Array) || salt.length < 16) {
     throw new Error('salt must be a Uint8Array of at least 16 bytes');
   }
-  const base = await crypto.subtle.importKey(
+  const base = await webcrypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(password),
     'PBKDF2',
     false,
     ['deriveKey'],
   );
-  return crypto.subtle.deriveKey(
+  return webcrypto.subtle.deriveKey(
     { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     base,
     { name: 'AES-GCM', length: 256 },
@@ -32,8 +36,8 @@ export async function deriveKey(password, salt, iterations = DEFAULT_ITERATIONS)
 
 /** Encrypt bytes. Returns a single ArrayBuffer: [12-byte IV][ciphertext||tag]. */
 export async function encryptRecord(key, plaintext) {
-  const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH));
-  const ciphertext = await crypto.subtle.encrypt(
+  const iv = webcrypto.getRandomValues(new Uint8Array(IV_LENGTH));
+  const ciphertext = await webcrypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
     key,
     plaintext,
@@ -52,12 +56,12 @@ export async function decryptRecord(key, record) {
   }
   const iv = bytes.slice(0, IV_LENGTH);
   const ciphertext = bytes.slice(IV_LENGTH);
-  return crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+  return webcrypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
 }
 
 /** SHA-256 hex digest of a chunk — used for manifest integrity. */
 export async function sha256Hex(data) {
-  const digest = await crypto.subtle.digest('SHA-256', data);
+  const digest = await webcrypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(digest)]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
@@ -65,5 +69,5 @@ export async function sha256Hex(data) {
 
 /** Random salt for key derivation. */
 export function randomSalt(length = 16) {
-  return crypto.getRandomValues(new Uint8Array(length));
+  return webcrypto.getRandomValues(new Uint8Array(length));
 }
