@@ -35,9 +35,11 @@ node scripts/audit.mjs --path /path/to/repo          # human-readable table
 node scripts/audit.mjs --path /path/to/repo --json   # machine-readable JSON
 ```
 
-Flags (verified against `scripts/audit.mjs`): `--path <dir>` — target directory (defaults to the current directory); `--json` — emit `{ path, findings }` as JSON instead of a table. There are no other flags. `npm run audit` runs the CLI without arguments.
+Flags (verified against `scripts/audit.mjs`): `--path <dir>` — target directory (defaults to the current directory); `--json` — emit `{ path, findings }` as JSON instead of a table; `--help` / `-h` — print usage and exit 0. There are no other flags. `npm run audit` runs the CLI without arguments.
 
 Exit codes: `0` — no blockers; `1` — at least one blocker; `2` — bad path.
+
+Known limitation: only the root `.gitignore` is consulted — nested `.gitignore` files in subdirectories are not read by the env-coverage check.
 
 Severity levels:
 

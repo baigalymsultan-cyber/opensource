@@ -32,14 +32,17 @@ function walk(dir, root, out = []) {
   return out;
 }
 
-// Minimal .gitignore matcher for the env-file hygiene check. Covers the common
-// cases: comments, blank lines, `!` negation (last match wins), basename
-// patterns matching at any depth, leading-`/` anchors, trailing-`/` directory
-// markers, and `*` globs. Not a full gitignore implementation — the paths we
-// test are plain file paths relative to the scan root.
+// Minimal .gitignore matcher for the env-file hygiene check. Full-path
+// matching (git semantics): a pattern without an unescaped `/` matches the
+// basename at any depth; a pattern with an embedded `/` is matched against
+// the whole path relative to the scan root; a leading `/` anchors to the
+// root, a leading `**/` matches at any depth including the root; `**`
+// crosses directory levels; a trailing `/` marks a directory and never
+// matches a FILE with the same name. Covers comments, `!` negation (last
+// match wins), `*` and `?` globs. Not a full gitignore implementation:
+// nested .gitignore files are not read, and paths are plain file paths
+// relative to the scan root.
 export function isIgnoredByGitignore(filePath, gitignoreText) {
-  const segments = filePath.split('/');
-  const base = segments[segments.length - 1];
   let ignored = false;
   for (const rawLine of gitignoreText.split('\n')) {
     let line = rawLine.replace(/\s+$/, '');
@@ -52,12 +55,22 @@ export function isIgnoredByGitignore(filePath, gitignoreText) {
     if (line === '') continue;
     const dirOnly = line.endsWith('/');
     if (dirOnly) line = line.slice(0, -1); // a directory marker never matches a file itself
-    const anchored = line.startsWith('/');
-    if (anchored) line = line.slice(1);
-    const re = dirOnly
-      ? dirGlobRegExp(line, anchored)
-      : fileGlobRegExp(line, anchored);
-    if (re.test(dirOnly || anchored ? filePath : base)) ignored = !negate;
+    if (line === '') continue;
+    let anchored = false;
+    if (line.startsWith('/')) {
+      anchored = true; // leading `/` anchors to the scan root
+      line = line.slice(1);
+    } else if (line.startsWith('**/')) {
+      line = line.slice(3); // `**/` matches at any depth, root included
+    }
+    const anchoredToRoot = anchored || line.includes('/');
+    const body = globSegmentsToSource(line);
+    // dirOnly: the path must continue past the directory name, so a FILE
+    // named like the directory is never matched.
+    const re = new RegExp(
+      (anchoredToRoot ? '^' : '(?:^|/)') + body + (dirOnly ? '/' : '$'),
+    );
+    if (re.test(filePath)) ignored = !negate;
   }
   return ignored;
 }
@@ -71,18 +84,6 @@ function globSegmentsToSource(pattern) {
       .replace(/\*/g, '[^/]*')
       .replace(/\u0000/g, '.*'))
     .join('/');
-}
-
-// A pattern without an unescaped `/` matches the basename at any depth.
-function fileGlobRegExp(pattern, anchored) {
-  const src = globSegmentsToSource(pattern);
-  return new RegExp(anchored ? `^${src}$` : `(?:^|/)${src}$`);
-}
-
-// A directory pattern (trailing `/`) ignores everything inside it.
-function dirGlobRegExp(pattern, anchored) {
-  const src = globSegmentsToSource(pattern);
-  return new RegExp(anchored ? `^${src}(/|$)` : `(?:^|/)${src}(/|$)`);
 }
 
 export function audit(root) {
@@ -244,8 +245,26 @@ function humanPrint(findings) {
   console.log(`\n${findings.length} finding(s), ${blockers} blocker(s).`);
 }
 
+function usage() {
+  console.log(`prepubcheck — pre-publication repository audit
+
+Usage:
+  audit.mjs [--path <dir>] [--json] [--help]
+
+  --path <dir>  target directory (default: current directory)
+  --json        machine-readable JSON output
+  --help        show this help
+
+Exit codes: 0 no blockers, 1 at least one blocker, 2 bad path.`);
+}
+
 function main() {
   const args = process.argv.slice(2);
+  if (args.includes('-h') || args.includes('--help')) {
+    usage();
+    process.exitCode = 0;
+    return;
+  }
   const json = args.includes('--json');
   const pathIdx = args.indexOf('--path');
   const root = pathIdx !== -1 ? args[pathIdx + 1] : process.cwd();

@@ -188,3 +188,40 @@ test('isIgnoredByGitignore: negation, anchors, and dir markers', async () => {
   assert.equal(isIgnoredByGitignore('deep/root.txt', gi), false);
   assert.equal(isIgnoredByGitignore('other.txt', gi), false);
 });
+
+// Regression: multi-segment patterns were matched against the basename
+// only, so 'config/.env' never matched 'config/.env' and '**/.env' never
+// matched the root '.env' — both diverge from git (verified via
+// git check-ignore).
+test('isIgnoredByGitignore: full-path matching for multi-segment and ** patterns', () => {
+  assert.equal(isIgnoredByGitignore('config/.env', 'config/.env\n'), true);
+  assert.equal(isIgnoredByGitignore('other/.env', 'config/.env\n'), false, 'config/.env must not match other dirs');
+  assert.equal(isIgnoredByGitignore('.env', '**/.env\n'), true);
+  assert.equal(isIgnoredByGitignore('deep/.env', '**/.env\n'), true);
+  assert.equal(isIgnoredByGitignore('deep/x.env', '**/.env\n'), false, '**/.env names the exact basename .env');
+  assert.equal(isIgnoredByGitignore('a/config/.env', 'a/**/.env\n'), true, '** crosses directory levels');
+  // unanchored basename patterns still match at any depth
+  assert.equal(isIgnoredByGitignore('a/b/.env', '.env\n'), true);
+});
+
+// Regression: a dir-only pattern ('config/') must not match a FILE named
+// 'config' — a trailing '/' names a directory, and the audit checks files.
+test('isIgnoredByGitignore: dir-only pattern never matches a file of the same name', () => {
+  assert.equal(isIgnoredByGitignore('config', 'config/\n'), false);
+  assert.equal(isIgnoredByGitignore('config/.env', 'config/\n'), true);
+  assert.equal(isIgnoredByGitignore('config/env', 'config/\n'), true);
+});
+
+// Regression: --help used to fall through to a directory audit; it must
+// print usage and exit 0.
+test('CLI --help prints usage and exits 0', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const { stdout } = await run(process.execPath, [
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'audit.mjs'),
+    '--help',
+  ]);
+  assert.match(stdout, /Usage:/);
+  assert.match(stdout, /--path/);
+});
