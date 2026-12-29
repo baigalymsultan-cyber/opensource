@@ -1,6 +1,7 @@
 /**
  * gitnope — working-tree walker.
- * Returns relative POSIX paths for files and directories, skipping `.git`.
+ * Returns relative POSIX paths for files and directories, skipping `.git`,
+ * sorted by path for deterministic findings order.
  */
 
 import { readdirSync } from 'node:fs';
@@ -11,7 +12,7 @@ const SKIP_DIRS = new Set(['.git']);
 export function walkTree(root) {
   const out = [];
   visit(root, '');
-  return out;
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
   function visit(absDir, relDir) {
     let entries;
