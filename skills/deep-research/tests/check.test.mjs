@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -77,4 +77,17 @@ test('usage error exits 2', () => {
     execFileSync('node', [SCRIPT], { encoding: 'utf8' });
   } catch (e) { code = e.status; }
   assert.equal(code, 2);
+});
+
+// --- example artifact must satisfy the citation contract it demonstrates ---
+
+test('shipped example report passes the validator', () => {
+  const EXAMPLE = new URL('../examples/static-host-comparison.md', import.meta.url).pathname;
+  const { code, out } = run(readFileSync(EXAMPLE, 'utf8'));
+  assert.equal(code, 0, out);
+});
+
+test('TEMPLATE.md itself fails the validator (placeholders, no real sources)', () => {
+  const TEMPLATE = new URL('../TEMPLATE.md', import.meta.url).pathname;
+  assert.equal(run(readFileSync(TEMPLATE, 'utf8')).code, 1);
 });
