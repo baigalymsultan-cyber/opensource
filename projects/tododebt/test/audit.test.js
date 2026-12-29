@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { audit } from '../lib/audit.js';
 import { renderHuman, renderJson, renderGithub } from '../lib/report.js';
 import { collectTargets, walkTree, isBinaryFile } from '../lib/walk.js';
+import { globToRegExp } from '../lib/glob.js';
 
 const run = promisify(execFile);
 
@@ -276,4 +277,73 @@ test('CLI --github emits annotation lines', async () => {
   const { code, stdout } = await runCli([dir, '--github']);
   assert.equal(code, 1);
   assert.match(stdout, /^::error file=/);
+});
+
+// ---------- review regressions: CLI validation, escaping, dotfiles ----------
+
+test('CLI exits 2 on an empty or whitespace --marker value', async () => {
+  for (const bad of ['', '   ']) {
+    const { code, stderr } = await runCli(['--marker', bad]);
+    assert.equal(code, 2, `--marker ${JSON.stringify(bad)} should be a usage error`);
+    assert.match(stderr, /--marker expects a non-empty marker name/);
+  }
+});
+
+test('CLI exits 2 on invalid --max-age values (-1, 1.5) and accepts 0', async () => {
+  const dir = tree({ 'a.js': '' });
+  for (const bad of ['-1', '1.5']) {
+    const { code, stderr } = await runCli([dir, '--max-age', bad]);
+    assert.equal(code, 2, `--max-age ${bad} should be a usage error`);
+    assert.match(stderr, /--max-age/);
+  }
+  const ok = await runCli([dir, '--max-age', '0']);
+  assert.notEqual(ok.code, 2); // 0 is a valid policy, not a usage error
+});
+
+test('CLI exits 2 on a negative --ignore pattern', async () => {
+  const { code, stderr } = await runCli(['--ignore', '!gen/']);
+  assert.equal(code, 2);
+  assert.match(stderr, /not supported/);
+});
+
+test("globToRegExp rejects negative '!' patterns instead of matching nothing", () => {
+  assert.throws(() => globToRegExp('!gen/'), /not supported/);
+});
+
+test('dotfiles are scanned deliberately (.env, .github, hidden md)', () => {
+  const dir = tree({
+    '.env': 'TOKEN=TODO\n',
+    '.github/workflows/ci.yml': '# TODO ci\n',
+    '.hidden.md': 'TODO hidden\n',
+  });
+  const paths = collectTargets(dir, []).map((e) => e.path);
+  assert.deepEqual(paths, ['.env', '.github/workflows/ci.yml', '.hidden.md']);
+});
+
+test("e2e: prose 'don't TODO' in markdown is detected as a warning", async () => {
+  const dir = tree({ 'notes.md': "Don't forget the TODO list\n" });
+  const { code, stdout } = await runCli([dir]);
+  assert.equal(code, 0); // TODO is warning severity
+  assert.match(stdout, /notes\.md:1:18\s+warning\s+TODO/);
+});
+
+test('renderGithub escapes ::, colons and commas in properties', () => {
+  const out = renderGithub({
+    findings: [
+      { file: 'a::b, c.js', line: 1, column: 2, marker: 'TODO', severity: 'warning', reason: 'todo marker', ageDays: null },
+    ],
+  });
+  const [line] = out.split('\n');
+  assert.match(line, /^::warning file=a%3A%3Ab%2C c\.js,line=1,col=2::/);
+});
+
+test('renderGithub escapes newlines and percent in messages (annotation stays one line)', () => {
+  const out = renderGithub({
+    findings: [
+      { file: 'a::b.js', line: 1, column: 2, marker: 'TODO', severity: 'warning', reason: 'fix\n100% later', ageDays: null },
+    ],
+  });
+  const [line] = out.split('\n');
+  assert.equal(out.split('\n').length, 1);
+  assert.match(line, /^::warning file=a%3A%3Ab\.js,line=1,col=2::.*fix%0A100%25 later$/);
 });

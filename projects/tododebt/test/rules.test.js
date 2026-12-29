@@ -98,6 +98,13 @@ test('max-age: fresh marker stays a warning', () => {
   assert.equal(severity, 'warning');
 });
 
+test('max-age reason reports whole days for fractional blame ages', () => {
+  const hit = HIT('TODO', '// TODO: fix', 4);
+  const { reason } = evaluateHit(hit, { requireIssue: false, requireOwner: false, maxAgeDays: 2, strict: false }, { available: true, days: 3.5 });
+  assert.match(reason, /3 days old/);
+  assert.doesNotMatch(reason, /3\.5/);
+});
+
 test('max-age: uncommitted line is an error when age is enforced', () => {
   const hit = HIT('TODO', '// TODO: fix', 4);
   const { severity, reason } = evaluateHit(hit, { requireIssue: false, requireOwner: false, maxAgeDays: 30, strict: false }, { available: true, days: null });
