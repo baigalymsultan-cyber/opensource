@@ -71,6 +71,21 @@
     #progress-fill { background: var(--accent); height: 100%; width: 0; transition: width 0.2s; }
     #progress-text { font-size: 0.8rem; color: var(--muted); }
     .row { display: flex; gap: 0.6rem; align-items: center; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .panel:focus { outline: none; }
+    @media (prefers-reduced-motion: reduce) {
+      #progress-fill, #recv-progress-fill { transition: none; }
+    }
+    /* Small screens: cards breathe less, rows wrap instead of overflowing. */
+    @media (max-width: 480px) {
+      body { padding: 1.2rem 0.75rem; }
+      .card { padding: 1rem; }
+      h1 { font-size: 1.45rem; }
+      .tagline { margin-bottom: 1.25rem; }
+      .row { flex-wrap: wrap; }
+      #drop-zone { padding: 1.5rem 0.75rem; }
+      #qr svg { width: 160px; height: 160px; }
+    }
     details { color: var(--muted); font-size: 0.85rem; margin-top: 1rem; }
     details summary { cursor: pointer; color: var(--text); margin-bottom: 0.4rem; }
     details p { margin: 0.5rem 0; line-height: 1.5; }
@@ -87,7 +102,7 @@
     <p class="tagline" data-i18n="tagline"></p>
 
     <!-- Sender: file pick -->
-    <section class="card panel" id="send-panel">
+    <section class="card panel" id="send-panel" tabindex="-1">
       <div id="drop-zone">
         <span data-i18n="pickFile"></span>
         <input type="file" id="file-input" class="hidden">
@@ -100,7 +115,7 @@
     </section>
 
     <!-- Sender: share -->
-    <section class="card panel hidden" id="share-panel">
+    <section class="card panel hidden" id="share-panel" tabindex="-1">
       <p data-i18n="linkReady"></p>
       <div id="share-link"></div>
       <div class="row">
@@ -108,21 +123,21 @@
         <span id="conn-type"></span>
       </div>
       <div id="qr"></div>
-      <div class="status" id="status"></div>
-      <div class="progress-track"><div id="progress-fill"></div></div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <div class="progress-track" id="progress-track" role="progressbar" aria-label="Transfer progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
       <div id="progress-text"></div>
     </section>
 
     <!-- Receiver -->
-    <section class="card panel hidden" id="receive-panel">
+    <section class="card panel hidden" id="receive-panel" tabindex="-1">
       <p data-i18n="receiverGet"></p>
       <div id="recv-password-row" class="hidden">
         <label for="recv-password" data-i18n="enterPassword"></label>
         <input type="password" id="recv-password" autocomplete="off">
         <button class="secondary" id="recv-unlock" data-i18n="unlock"></button>
       </div>
-      <div class="status" id="recv-status"></div>
-      <div class="progress-track"><div id="recv-progress-fill"></div></div>
+      <div class="status" id="recv-status" role="status" aria-live="polite"></div>
+      <div class="progress-track" id="recv-progress-track" role="progressbar" aria-label="Transfer progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="recv-progress-fill"></div></div>
       <div id="recv-progress-text"></div>
       <a id="download" class="primary hidden" style="display:block;text-align:center;text-decoration:none;color:#fff;background:var(--ok);border-radius:10px;padding:0.8rem;margin-top:1rem" data-i18n="saveFile"></a>
     </section>

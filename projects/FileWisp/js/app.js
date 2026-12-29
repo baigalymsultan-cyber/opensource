@@ -39,12 +39,16 @@ function applyLang() {
     el.textContent = t(state.lang, el.dataset.i18n);
   });
   $('lang-toggle').textContent = t(state.lang, 'langToggle');
+  $('progress-track').setAttribute('aria-label', t(state.lang, 'progressLabel'));
+  $('recv-progress-track').setAttribute('aria-label', t(state.lang, 'progressLabel'));
   localStorage.setItem('filewisp-lang', state.lang);
 }
 
 function show(id) {
   document.querySelectorAll('.panel').forEach((p) => p.classList.add('hidden'));
-  $(id).classList.remove('hidden');
+  const panel = $(id);
+  panel.classList.remove('hidden');
+  panel.focus(); // announce the new screen to assistive tech and keyboard users
 }
 
 function fmtBytes(n) {
@@ -80,6 +84,9 @@ function setProgress(done, total, prefix = '') {
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   $(`${prefix}progress-fill`).style.width = `${pct}%`;
   $(`${prefix}progress-text`).textContent = `${pct}% (${done}/${total})`;
+  const track = $(`${prefix}progress-track`);
+  track.setAttribute('aria-valuenow', String(pct));
+  track.setAttribute('aria-valuetext', `${pct}% (${done}/${total})`);
 }
 
 async function watchConnection(pc) {
@@ -206,6 +213,7 @@ async function receiveFlow() {
       $('download').download = receiver.assembler.manifest.name;
       $('download').classList.remove('hidden');
       $('recv-password-row').classList.add('hidden');
+      $('download').focus(); // keyboard users land straight on Save file
     },
   });
   window.__filewispReceiver = receiver; // for debugging
@@ -255,7 +263,17 @@ function promptPassword() {
 function initDropZone() {
   const zone = $('drop-zone');
   const input = $('file-input');
-  zone.addEventListener('click', () => input.click());
+  zone.setAttribute('role', 'button');
+  zone.setAttribute('tabindex', '0');
+  zone.setAttribute('aria-label', t(state.lang, 'pickFile'));
+  const activate = () => input.click();
+  zone.addEventListener('click', activate);
+  zone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      activate();
+    }
+  });
   zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
   zone.addEventListener('drop', (e) => {
