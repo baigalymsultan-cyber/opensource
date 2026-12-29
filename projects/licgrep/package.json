@@ -1,0 +1,40 @@
+{
+  "name": "licgrep",
+  "version": "0.1.0",
+  "description": "Detect project licenses from LICENSE/COPYING/NOTICE files and SPDX headers, then check consistency with package.json across a monorepo. Not legal advice.",
+  "main": "lib/detect.js",
+  "type": "module",
+  "bin": {
+    "licgrep": "bin/licgrep.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "license",
+    "spdx",
+    "detector",
+    "compliance",
+    "monorepo",
+    "cli",
+    "developer-tools"
+  ],
+  "author": "Sultan Baigalym <baigalymsultan@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baigalymsultan-cyber/opensource",
+    "directory": "projects/licgrep"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}
