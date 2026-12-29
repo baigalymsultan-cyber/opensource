@@ -155,6 +155,7 @@ const I18N = {
     empty: 'Nothing to redact yet.',
     copied: 'Copied to clipboard.',
     copyFailed: 'Could not copy — select the text and copy it manually.',
+    nothingToCopy: 'Nothing to copy yet — the output is empty.',
     patternAdded: (n) => 'Pattern "' + n + '" added.',
     patternBadRegex: 'Invalid regex',
     patternBadName: 'Name is required',
@@ -181,6 +182,7 @@ const I18N = {
     empty: 'Пока нечего маскировать.',
     copied: 'Скопировано в буфер обмена.',
     copyFailed: 'Не удалось скопировать — выделите текст и скопируйте вручную.',
+    nothingToCopy: 'Пока нечего копировать — вывод пуст.',
     patternAdded: (n) => 'Паттерн "' + n + '" добавлен.',
     patternBadRegex: 'Некорректный regex',
     patternBadName: 'Укажите имя',
@@ -367,7 +369,12 @@ function copyViaExecCommand() {
 }
 
 $('copyBtn').addEventListener('click', async () => {
-  if (!outputText.value) return;
+  if (!outputText.value) {
+    // Empty output: say so instead of a silent no-op the user cannot read.
+    $('outputMsg').textContent = t('nothingToCopy');
+    $('outputMsg').className = 'msg';
+    return;
+  }
   const fail = () => {
     $('outputMsg').textContent = t('copyFailed');
     $('outputMsg').className = 'msg err';
@@ -390,9 +397,10 @@ $('copyBtn').addEventListener('click', async () => {
 
 /* ===== reset ===== */
 $('resetBtn').addEventListener('click', () => {
-  inputText.value = '';
-  outputText.value = '';
-  $('counts').dataset.counts = '{}';
+  const cleared = resetState(); // the wipe is pure and unit-tested
+  inputText.value = cleared.input;
+  outputText.value = cleared.output;
+  $('counts').dataset.counts = JSON.stringify(cleared.counts);
   renderCounts();
   $('outputMsg').textContent = '';
   $('outputMsg').className = 'msg';

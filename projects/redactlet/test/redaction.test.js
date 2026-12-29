@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan
+  DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan, resetState
 } from '../redaction.js';
 
 // ---------- luhnCheck ----------
@@ -259,15 +259,25 @@ test('copyPlan reports an explicit dead end when nothing can copy', () => {
   assert.strictEqual(copyPlan(null, null), 'unavailable');
 });
 
-// ---------- reset: the engine stays stateless across a reset cycle ----------
+// ---------- reset ----------
 
-test('redact after a reset cycle reproduces the original result from scratch', () => {
+// Scope note: redact() is pure, so this only proves the ENGINE keeps no
+// state across calls. The UI wipe itself is resetState(), covered below.
+test('redact on repeated calls reproduces the original result from scratch (engine statelessness)', () => {
   const input = 'a@b.io and 4111 1111 1111 1111 and sk-abcdefghijklmnopqrstu';
   const first = redact(input, { mode: 'placeholder' });
-  // Reset wipes the UI state; the next redact call starts from nothing.
   const second = redact(input, { mode: 'placeholder' });
   assert.strictEqual(second.text, first.text);
   assert.deepStrictEqual(second.counts, first.counts);
   assert.deepStrictEqual(second.findings.map(f => [f.type, f.start, f.end]),
     first.findings.map(f => [f.type, f.start, f.end]));
+});
+
+test('resetState applied to a populated UI restores the input field and wipes the output', () => {
+  // What the UI holds just before Reset is pressed.
+  const ui = { input: 'mail a@b.io', output: 'mail [email]', counts: { email: 1 } };
+  Object.assign(ui, resetState());
+  assert.strictEqual(ui.input, '', 'input field is restored to empty');
+  assert.strictEqual(ui.output, '', 'output is cleared');
+  assert.deepStrictEqual(ui.counts, {}, 'detector counts are zeroed');
 });
