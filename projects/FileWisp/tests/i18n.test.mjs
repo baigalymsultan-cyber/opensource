@@ -40,3 +40,16 @@ test('cancel UI strings exist in both languages', () => {
     assert.notEqual(STRINGS.en[key], STRINGS.ru[key], `${key} is actually translated`);
   }
 });
+
+test('receiver cancel strings are honest and translated', () => {
+  // The receiver learns about the abort via a 'cancelled' control message
+  // (or, on a silent drop, the disconnected status) — the sender-side
+  // string must not claim more than that, and both sides are localized.
+  assert.equal(STRINGS.en.transferCancelled, 'Transfer cancelled.');
+  assert.equal(STRINGS.ru.transferCancelled, 'Передача отменена.');
+  for (const key of ['senderCancelled', 'senderDisconnected']) {
+    assert.ok(STRINGS.en[key], `en.${key} is present`);
+    assert.ok(STRINGS.ru[key], `ru.${key} is present`);
+    assert.notEqual(STRINGS.en[key], STRINGS.ru[key], `${key} is actually translated`);
+  }
+});
