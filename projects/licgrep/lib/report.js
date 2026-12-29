@@ -76,10 +76,16 @@ export function formatHuman(report, { errorsOnly = false } = {}) {
         lines.push(`  ${pad(row.file, 24)} ${pad('(present)', 16)} ${pad('—', 8)} ${row.source}`);
       } else if (row.status === 'detected') {
         lines.push(`  ${pad(row.file, 24)} ${pad(row.id, 16)} ${pad(`${Math.round(row.confidence * 100)}%`, 8)} ${row.source}`);
+      } else if (row.status === 'modified') {
+        lines.push(`  ${pad(row.file, 24)} ${pad(`modified of ${row.id ?? '?'}`, 16)} ${pad(`${Math.round((row.confidence ?? 0) * 100)}%`, 8)} ${row.source}`);
       } else {
         lines.push(`  ${pad(row.file, 24)} ${pad('ambiguous: manual review required', 16)} ${pad(`${Math.round((row.confidence ?? 0) * 100)}%`, 8)} ${row.source}`);
       }
     }
+  }
+
+  for (const { file, reason } of report.skippedFiles ?? []) {
+    lines.push(`skipped: ${file} (${reason})`);
   }
 
   if (findings.length) {
@@ -115,6 +121,7 @@ export function formatJson(report, { errorsOnly = false } = {}) {
       detected: p.detectedIds,
       hasNotice: p.hasNotice,
     })),
+    skippedFiles: report.skippedFiles ?? [],
     findings,
     summary: summarize(findings),
   }, null, 2)}\n`;

@@ -130,6 +130,17 @@ export function buildFindings(report) {
     }
   }
 
+  // Files skipped during the scan (broken symlinks, oversized, binary):
+  // never fatal, but visible so the report explains what was not checked.
+  for (const { file, reason } of report.skippedFiles ?? []) {
+    findings.push({
+      severity: 'warning',
+      type: 'skipped-file',
+      project: 'monorepo',
+      message: `${file} was skipped (${reason}) — its license content was not checked`,
+    });
+  }
+
   // Monorepo visibility: different licenses across projects.
   if (report.projects.length > 1) {
     const perProject = report.projects
