@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm test
+      - name: Verify dist/index.html is up to date
+        run: |
+          node build.mjs
+          if ! git diff --exit-code dist/index.html; then
+            echo "::error::dist/index.html is stale — run 'node build.mjs' and commit the result."
+            exit 1
+          fi

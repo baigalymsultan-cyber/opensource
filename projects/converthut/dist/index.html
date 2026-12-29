@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converthut — local data converter</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --text: #1a1d23; --muted: #6b7280;
+  --border: #e2e5ea; --accent: #4f6df5; --accent-soft: #eef1fe;
+  --ok: #16a34a; --err: #dc2626; --shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+html[data-theme="dark"] {
+  --bg: #101216; --surface: #1a1d23; --text: #e6e8ec; --muted: #9aa1ad;
+  --border: #2c3038; --accent: #7d93ff; --accent-soft: #232842;
+  --ok: #4ade80; --err: #f87171; --shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; }
+h1 span { color: var(--accent); }
+button {
+  background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+  padding: 8px 14px; font: inherit; cursor: pointer;
+}
+button.ghost { background: var(--accent-soft); color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px;
+}
+.dropzone {
+  border: 2px dashed var(--border); border-radius: 10px; padding: 28px;
+  text-align: center; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s;
+}
+.dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+select, input[type="number"] {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+textarea {
+  width: 100%; min-height: 140px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+}
+.stats { color: var(--muted); font-size: 13px; }
+.privacy {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--ok);
+  font-size: 13px; font-weight: 600;
+}
+.privacy::before { content: "●"; }
+table.preview { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.preview th, table.preview td {
+  border: 1px solid var(--border); padding: 5px 8px; text-align: left;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+table.preview th { background: var(--accent-soft); }
+#outputText { min-height: 180px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.msg { font-size: 13px; margin-top: 8px; }
+.msg.err { color: var(--err); }
+.msg.ok { color: var(--ok); }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Converthut <span>— local data converter</span></h1>
+    <button class="ghost" id="themeBtn" aria-label="Toggle theme">🌗 Theme</button>
+  </header>
+
+  <div class="card">
+    <span class="privacy">All processing happens locally / Обработка только локально</span>
+    <p class="stats">No server, no uploads, no network requests. Your data never leaves this browser tab. / Файлы не покидают ваш браузер.</p>
+    <div class="dropzone" id="dropzone">
+      <p><strong>Drag & drop</strong> a file here, or click to choose a file<br>
+      <span class="stats">Поддержка: .json .ndjson .csv .tsv .yaml .yml / или вставьте текст ниже</span></p>
+      <input type="file" id="fileInput" accept=".json,.ndjson,.csv,.tsv,.yaml,.yml,.txt" class="hidden">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <label>Input: <select id="inFormat">
+        <option value="auto">Auto-detect</option>
+        <option value="json">JSON</option><option value="ndjson">NDJSON</option>
+        <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="yaml">YAML</option>
+      </select></label>
+      <label>Output: <select id="outFormat">
+        <option value="json">JSON</option><option value="ndjson">NDJSON</option>
+        <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="markdown">Markdown table</option>
+      </select></label>
+      <button id="convertBtn">Convert</button>
+    </div>
+    <textarea id="inputText" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
+    <div class="msg stats" id="inputStats"></div>
+    <div class="msg" id="inputMsg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between; align-items: center;">
+      <strong>Output</strong>
+      <div class="row">
+        <button class="ghost" id="copyBtn">Copy</button>
+        <button class="ghost" id="downloadBtn">Download</button>
+      </div>
+    </div>
+    <textarea id="outputText" readonly></textarea>
+    <div class="msg" id="outputMsg"></div>
+  </div>
+
+  <div class="card" id="previewCard">
+    <strong>Preview (first rows)</strong>
+    <div id="previewWrap" style="overflow-x:auto; margin-top:8px;"></div>
+    <div class="stats" id="previewStats"></div>
+  </div>
+</div>
+
+<script>
+/* ===== inlined app-core.js ===== */
+/*
+ * app-core.js — pure conversion logic for Converthut.
+ * No DOM, no I/O. Parsers: JSON, NDJSON, CSV, TSV, YAML (subset).
+ * Serializers: JSON, NDJSON, CSV, TSV, Markdown table.
+ */
+(function (root, factory) {
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AppCore = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---------- Row normalisation ----------
+
+  /** Flatten a nested object into dotted keys; arrays of primitives join with '|'. */
+  function flattenRow(value, prefix, out) {
+    prefix = prefix || '';
+    out = out || {};
+    if (Array.isArray(value)) {
+      if (value.every(function (v) { return v === null || typeof v !== 'object'; })) {
+        out[prefix || '(root)'] = value.map(function (v) {
+          return v === null ? '' : String(v);
+        }).join('|');
+      } else {
+        for (var i = 0; i < value.length; i++) {
+          flattenRow(value[i], prefix ? prefix + '.' + i : String(i), out);
+        }
+      }
+      return out;
+    }
+    if (value !== null && typeof value === 'object') {
+      var keys = Object.keys(value);
+      if (keys.length === 0) {
+        out[prefix || '(root)'] = '';
+        return out;
+      }
+      for (var j = 0; j < keys.length; j++) {
+        var k = keys[j];
+        var key = prefix ? prefix + '.' + k : k;
+        var v = value[k];
+        if (v !== null && typeof v === 'object') {
+          flattenRow(v, key, out);
+        } else {
+          out[key] = v;
+        }
+      }
+      return out;
+    }
+    out[prefix || '(root)'] = value;
+    return out;
+  }
+
+  /** Convert arbitrary input (array, single object, scalar) into rows + columns. */
+  function toRows(data) {
+    var items;
+    if (Array.isArray(data)) {
+      items = data;
+    } else if (data !== null && typeof data === 'object') {
+      items = [data];
+    } else {
+      items = [data];
+    }
+    var flatRows = items.map(function (item) {
+      return flattenRow(item, '', {});
+    });
+    var colSet = [];
+    var seen = {};
+    flatRows.forEach(function (row) {
+      Object.keys(row).forEach(function (k) {
+        if (!seen[k]) { seen[k] = true; colSet.push(k); }
+      });
+    });
+    if (colSet.length === 0) colSet = ['(root)'];
+    return { columns: colSet, rows: flatRows };
+  }
+
+  // ---------- Parsers ----------
+
+  function parseJSON(text) {
+    return JSON.parse(text);
+  }
+
+  function parseNDJSON(text) {
+    var out = [];
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line === '') continue;
+      try {
+        out.push(JSON.parse(line));
+      } catch (e) {
+        throw new Error('NDJSON: invalid JSON on line ' + (i + 1) + ': ' + e.message);
+      }
+    }
+    return out;
+  }
+
+  // RFC 4180 CSV parser: handles quoted fields, embedded commas/newlines/quotes.
+  function parseDelimited(text, delimiter) {
+    var rows = [];
+    var row = [];
+    var field = '';
+    var inQuotes = false;
+    var i = 0;
+    var n = text.length;
+    while (i < n) {
+      var c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+          inQuotes = false; i++; continue;
+        }
+        field += c; i++; continue;
+      }
+      if (c === '"' && field === '') { inQuotes = true; i++; continue; }
+      if (c === delimiter) { row.push(field); field = ''; i++; continue; }
+      if (c === '\r') { i++; continue; }
+      if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+      field += c; i++;
+    }
+    if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+    // Drop fully-empty trailing lines
+    while (rows.length > 0 && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') {
+      rows.pop();
+    }
+    if (rows.length === 0) return [];
+    var header = rows[0];
+    var result = [];
+    for (var r = 1; r < rows.length; r++) {
+      var obj = {};
+      for (var col = 0; col < header.length; col++) {
+        obj[header[col] === '' ? '(col' + col + ')' : header[col]] = rows[r][col] !== undefined ? rows[r][col] : '';
+      }
+      result.push(obj);
+    }
+    return result;
+  }
+
+  function parseCSV(text) { return parseDelimited(text, ','); }
+  function parseTSV(text) { return parseDelimited(text, '\t'); }
+
+  /*
+   * Minimal YAML subset parser. Supports:
+   *  - nested mappings and sequences via 2-space indentation
+   *  - scalars: strings (unquoted, 'single', "double"), numbers, true/false/null
+   *  - inline flow: [a, b], {k: v}
+   *  - block scalars are NOT supported; anchors, multi-doc, comments after values, tabs in indentation are NOT supported.
+   */
+  function parseYAML(text) {
+    var lines = [];
+    text.split(/\r?\n/).forEach(function (raw) {
+      var noComment = raw.replace(/(^|\s)#.*$/, '');
+      if (noComment.trim() === '') return;
+      if (/^\t/.test(noComment)) throw new Error('YAML: tabs are not allowed in indentation');
+      lines.push({ indent: noComment.match(/^ */)[0].length, text: noComment.trim() });
+    });
+
+    var pos = { i: 0 };
+
+    function parseScalar(s) {
+      s = s.trim();
+      if (s === '' || s === '~') return null;
+      if (s === 'true') return true;
+      if (s === 'false') return false;
+      if (s === 'null') return null;
+      if ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'")) {
+        var inner = s.slice(1, -1);
+        if (s[0] === '"') return inner.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+        return inner.replace(/''/g, "'");
+      }
+      if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(s)) return Number(s);
+      if (s[0] === '[' && s[s.length - 1] === ']') {
+        var innerArr = s.slice(1, -1).trim();
+        if (innerArr === '') return [];
+        return splitFlow(innerArr).map(parseScalar);
+      }
+      if (s[0] === '{' && s[s.length - 1] === '}') {
+        var obj = {};
+        var innerObj = s.slice(1, -1).trim();
+        if (innerObj === '') return obj;
+        splitFlow(innerObj).forEach(function (pair) {
+          var ci = pair.indexOf(':');
+          if (ci === -1) throw new Error('YAML: bad flow mapping entry: ' + pair);
+          obj[parseScalar(pair.slice(0, ci))] = parseScalar(pair.slice(ci + 1));
+        });
+        return obj;
+      }
+      return s; // plain string
+    }
+
+    function splitFlow(s) {
+      var parts = [];
+      var depth = 0;
+      var cur = '';
+      var quote = null;
+      for (var i = 0; i < s.length; i++) {
+        var c = s[i];
+        if (quote) { cur += c; if (c === quote) quote = null; continue; }
+        if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+        if (c === '[' || c === '{') { depth++; cur += c; continue; }
+        if (c === ']' || c === '}') { depth--; cur += c; continue; }
+        if (c === ',' && depth === 0) { parts.push(cur.trim()); cur = ''; continue; }
+        cur += c;
+      }
+      if (cur.trim() !== '') parts.push(cur.trim());
+      return parts;
+    }
+
+    function parseBlock(indent) {
+      if (pos.i >= lines.length) return null;
+      var first = lines[pos.i];
+      if (first.indent < indent) return null;
+      if (first.text[0] === '-') return parseSequence(first.indent);
+      return parseMapping(first.indent);
+    }
+
+    function parseMapping(indent) {
+      var obj = {};
+      while (pos.i < lines.length) {
+        var line = lines[pos.i];
+        if (line.indent < indent) break;
+        if (line.indent > indent) throw new Error('YAML: unexpected indentation at "' + line.text + '"');
+        var m = line.text.match(/^("([^"]*)"|'([^']*)'|[^:]+):(?:\s+(.*))?$/);
+        if (!m) throw new Error('YAML: cannot parse mapping line: ' + line.text);
+        var key = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[1]);
+        var value = m[4];
+        pos.i++;
+        if (value === undefined || value === '') {
+          obj[key] = parseBlock(indent + 1);
+        } else {
+          obj[key] = parseScalar(value);
+        }
+      }
+      return obj;
+    }
+
+    function parseSequence(indent) {
+      var arr = [];
+      while (pos.i < lines.length) {
+        var line = lines[pos.i];
+        if (line.indent < indent || line.text[0] !== '-') break;
+        if (line.indent > indent) throw new Error('YAML: unexpected indentation at "' + line.text + '"');
+        var item = line.text.slice(1).trim();
+        pos.i++;
+        if (item === '') {
+          arr.push(parseBlock(indent + 1));
+        } else {
+          var im = item.match(/^("([^"]*)"|'([^']*)'|[^:]+):(?:\s+(.*))?$/);
+          if (im && item.indexOf(':') !== -1) {
+            // inline mapping start: "- key: value" — re-inject as a mapping at indent+2
+            lines.splice(pos.i, 0, { indent: indent + 2, text: item });
+            arr.push(parseMapping(indent + 2));
+          } else {
+            arr.push(parseScalar(item));
+          }
+        }
+      }
+      return arr;
+    }
+
+    var result = parseBlock(0);
+    if (pos.i < lines.length) throw new Error('YAML: could not parse line: "' + lines[pos.i].text + '"');
+    return result;
+  }
+
+  function detectFormat(text) {
+    var t = text.trim();
+    if (t === '') return 'json';
+    if (t[0] === '{' || t[0] === '[') {
+      // Could be JSON or NDJSON of objects
+      var lines = t.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+      if (lines.length > 1 && lines.every(function (l) { return l.trim()[0] === '{' && l.trim()[l.trim().length - 1] === '}'; })) {
+        try { JSON.parse(lines[0]); return 'ndjson'; } catch (e) { /* fall through */ }
+      }
+      return 'json';
+    }
+    if (t[0] === '-' || /:/.test(t.split(/\r?\n/)[0])) return 'yaml';
+    if (t.indexOf('\t') !== -1) return 'tsv';
+    return 'csv';
+  }
+
+  function parseInput(text, format) {
+    switch (format) {
+      case 'json': return parseJSON(text);
+      case 'ndjson': return parseNDJSON(text);
+      case 'csv': return parseCSV(text);
+      case 'tsv': return parseTSV(text);
+      case 'yaml': return parseYAML(text);
+      default: throw new Error('Unknown format: ' + format);
+    }
+  }
+
+  // ---------- Serializers ----------
+
+  function csvEscape(value, delimiter) {
+    var s = value === null || value === undefined ? '' : String(value);
+    var d = delimiter || ',';
+    if (s.indexOf('"') !== -1 || s.indexOf(d) !== -1 || s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  function serializeDelimited(rows, columns, delimiter) {
+    var d = delimiter || ',';
+    var out = [columns.map(function (c) { return csvEscape(c, d); }).join(d)];
+    rows.forEach(function (row) {
+      out.push(columns.map(function (c) { return csvEscape(row[c], d); }).join(d));
+    });
+    return out.join('\n');
+  }
+
+  function serializeJSON(data) {
+    return JSON.stringify(data, null, 2);
+  }
+
+  function serializeNDJSON(data) {
+    var items = Array.isArray(data) ? data : [data];
+    return items.map(function (item) { return JSON.stringify(item); }).join('\n');
+  }
+
+  function serializeMarkdown(rows, columns) {
+    var header = '| ' + columns.join(' | ') + ' |';
+    var sep = '| ' + columns.map(function () { return '---'; }).join(' | ') + ' |';
+    var body = rows.map(function (row) {
+      return '| ' + columns.map(function (c) {
+        var v = row[c];
+        var s = v === null || v === undefined ? '' : String(v);
+        return s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+      }).join(' | ') + ' |';
+    });
+    return [header, sep].concat(body).join('\n');
+  }
+
+  function convert(text, inputFormat, outputFormat) {
+    var data = parseInput(text, inputFormat);
+    switch (outputFormat) {
+      case 'json': return serializeJSON(data);
+      case 'ndjson': return serializeNDJSON(data);
+      case 'csv': case 'tsv': {
+        var r = toRows(data);
+        return serializeDelimited(r.rows, r.columns, outputFormat === 'csv' ? ',' : '\t');
+      }
+      case 'markdown': {
+        var m = toRows(data);
+        return serializeMarkdown(m.rows, m.columns);
+      }
+      default: throw new Error('Unknown output format: ' + outputFormat);
+    }
+  }
+
+  return {
+    flattenRow: flattenRow,
+    toRows: toRows,
+    parseJSON: parseJSON,
+    parseNDJSON: parseNDJSON,
+    parseCSV: parseCSV,
+    parseTSV: parseTSV,
+    parseYAML: parseYAML,
+    detectFormat: detectFormat,
+    parseInput: parseInput,
+    csvEscape: csvEscape,
+    serializeJSON: serializeJSON,
+    serializeNDJSON: serializeNDJSON,
+    serializeMarkdown: serializeMarkdown,
+    serializeDelimited: serializeDelimited,
+    convert: convert
+  };
+});
+
+/* ===== UI ===== */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var inputText = $('inputText'), outputText = $('outputText');
+  var inFormat = $('inFormat'), outFormat = $('outFormat');
+
+  $('themeBtn').addEventListener('click', function () {
+    var html = document.documentElement;
+    var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    try { localStorage.setItem('converthut-theme', next); } catch (e) {}
+  });
+  try {
+    var saved = localStorage.getItem('converthut-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch (e) {}
+
+  var dropzone = $('dropzone'), fileInput = $('fileInput');
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.remove('dragover'); });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    if (e.dataTransfer.files.length) readFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files.length) readFile(fileInput.files[0]);
+  });
+
+  function readFile(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      inputText.value = reader.result;
+      guessFormat(file.name);
+      convertNow();
+    };
+    reader.readAsText(file);
+  }
+
+  var extMap = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', yaml: 'yaml', yml: 'yaml' };
+  function guessFormat(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    if (extMap[ext]) { inFormat.value = extMap[ext]; return; }
+    inFormat.value = 'auto';
+  }
+
+  function resolveFormat() {
+    var f = inFormat.value;
+    if (f !== 'auto') return f;
+    return AppCore.detectFormat(inputText.value);
+  }
+
+  function showStats(el, text) {
+    var lines = text.trim() === '' ? 0 : text.trim().split(/\r?\n/).length;
+    el.textContent = text === '' ? '' : lines + ' line' + (lines === 1 ? '' : 's') + ' of input';
+  }
+
+  function convertNow() {
+    var text = inputText.value;
+    showStats($('inputStats'), text);
+    $('inputMsg').textContent = '';
+    $('inputMsg').className = 'msg';
+    outputText.value = '';
+    $('outputMsg').textContent = '';
+    $('previewWrap').innerHTML = '';
+    $('previewStats').textContent = '';
+    if (text.trim() === '') return;
+    try {
+      var fmt = resolveFormat();
+      var out = AppCore.convert(text, fmt, outFormat.value);
+      outputText.value = out;
+      $('outputMsg').textContent = 'Detected input: ' + fmt.toUpperCase() + '. Ready.';
+      $('outputMsg').className = 'msg ok';
+      renderPreview(text, fmt);
+    } catch (e) {
+      $('inputMsg').textContent = 'Error: ' + e.message;
+      $('inputMsg').className = 'msg err';
+    }
+  }
+  $('convertBtn').addEventListener('click', convertNow);
+
+  function renderPreview(text, fmt) {
+    try {
+      var data = AppCore.parseInput(text, fmt);
+      var r = AppCore.toRows(data);
+      var maxRows = Math.min(r.rows.length, 8);
+      var cols = r.columns.slice(0, 12);
+      var html = '<table class="preview"><tr>' + cols.map(function (c) {
+        return '<th>' + escapeHtml(c) + '</th>';
+      }).join('') + '</tr>';
+      for (var i = 0; i < maxRows; i++) {
+        html += '<tr>' + cols.map(function (c) {
+          var v = r.rows[i][c];
+          return '<td>' + escapeHtml(v === null || v === undefined ? '' : String(v)) + '</td>';
+        }).join('') + '</tr>';
+      }
+      html += '</table>';
+      $('previewWrap').innerHTML = html;
+      $('previewStats').textContent = r.rows.length + ' rows × ' + r.columns.length + ' columns' +
+        (r.rows.length > maxRows ? ' (showing first ' + maxRows + ')' : '');
+    } catch (e) { /* preview is best-effort */ }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  $('copyBtn').addEventListener('click', function () {
+    if (!outputText.value) return;
+    navigator.clipboard.writeText(outputText.value).then(function () {
+      $('outputMsg').textContent = 'Copied to clipboard.';
+      $('outputMsg').className = 'msg ok';
+    }, function () {
+      outputText.select();
+      document.execCommand('copy');
+    });
+  });
+
+  $('downloadBtn').addEventListener('click', function () {
+    if (!outputText.value) return;
+    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', markdown: 'md' };
+    var blob = new Blob([outputText.value], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'converthut-output.' + (exts[outFormat.value] || 'txt');
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+})();
+</script>
+</body>
+</html>

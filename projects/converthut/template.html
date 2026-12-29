@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Converthut — local data converter</title>
+<style>
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --text: #1a1d23; --muted: #6b7280;
+  --border: #e2e5ea; --accent: #4f6df5; --accent-soft: #eef1fe;
+  --ok: #16a34a; --err: #dc2626; --shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+html[data-theme="dark"] {
+  --bg: #101216; --surface: #1a1d23; --text: #e6e8ec; --muted: #9aa1ad;
+  --border: #2c3038; --accent: #7d93ff; --accent-soft: #232842;
+  --ok: #4ade80; --err: #f87171; --shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+}
+.wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0; }
+h1 span { color: var(--accent); }
+button {
+  background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+  padding: 8px 14px; font: inherit; cursor: pointer;
+}
+button.ghost { background: var(--accent-soft); color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 16px;
+}
+.dropzone {
+  border: 2px dashed var(--border); border-radius: 10px; padding: 28px;
+  text-align: center; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s;
+}
+.dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+select, input[type="number"] {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+textarea {
+  width: 100%; min-height: 140px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical;
+}
+.stats { color: var(--muted); font-size: 13px; }
+.privacy {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--ok);
+  font-size: 13px; font-weight: 600;
+}
+.privacy::before { content: "●"; }
+table.preview { border-collapse: collapse; width: 100%; font-size: 13px; }
+table.preview th, table.preview td {
+  border: 1px solid var(--border); padding: 5px 8px; text-align: left;
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+table.preview th { background: var(--accent-soft); }
+#outputText { min-height: 180px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+.msg { font-size: 13px; margin-top: 8px; }
+.msg.err { color: var(--err); }
+.msg.ok { color: var(--ok); }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Converthut <span>— local data converter</span></h1>
+    <button class="ghost" id="themeBtn" aria-label="Toggle theme">🌗 Theme</button>
+  </header>
+
+  <div class="card">
+    <span class="privacy">All processing happens locally / Обработка только локально</span>
+    <p class="stats">No server, no uploads, no network requests. Your data never leaves this browser tab. / Файлы не покидают ваш браузер.</p>
+    <div class="dropzone" id="dropzone">
+      <p><strong>Drag & drop</strong> a file here, or click to choose a file<br>
+      <span class="stats">Поддержка: .json .ndjson .csv .tsv .yaml .yml / или вставьте текст ниже</span></p>
+      <input type="file" id="fileInput" accept=".json,.ndjson,.csv,.tsv,.yaml,.yml,.txt" class="hidden">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <label>Input: <select id="inFormat">
+        <option value="auto">Auto-detect</option>
+        <option value="json">JSON</option><option value="ndjson">NDJSON</option>
+        <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="yaml">YAML</option>
+      </select></label>
+      <label>Output: <select id="outFormat">
+        <option value="json">JSON</option><option value="ndjson">NDJSON</option>
+        <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="markdown">Markdown table</option>
+      </select></label>
+      <button id="convertBtn">Convert</button>
+    </div>
+    <textarea id="inputText" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
+    <div class="msg stats" id="inputStats"></div>
+    <div class="msg" id="inputMsg"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content: space-between; align-items: center;">
+      <strong>Output</strong>
+      <div class="row">
+        <button class="ghost" id="copyBtn">Copy</button>
+        <button class="ghost" id="downloadBtn">Download</button>
+      </div>
+    </div>
+    <textarea id="outputText" readonly></textarea>
+    <div class="msg" id="outputMsg"></div>
+  </div>
+
+  <div class="card" id="previewCard">
+    <strong>Preview (first rows)</strong>
+    <div id="previewWrap" style="overflow-x:auto; margin-top:8px;"></div>
+    <div class="stats" id="previewStats"></div>
+  </div>
+</div>
+
+<script>
+/* ===== inlined app-core.js ===== */
+//__APP_CORE__//
+/* ===== UI ===== */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var inputText = $('inputText'), outputText = $('outputText');
+  var inFormat = $('inFormat'), outFormat = $('outFormat');
+
+  $('themeBtn').addEventListener('click', function () {
+    var html = document.documentElement;
+    var next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    try { localStorage.setItem('converthut-theme', next); } catch (e) {}
+  });
+  try {
+    var saved = localStorage.getItem('converthut-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  } catch (e) {}
+
+  var dropzone = $('dropzone'), fileInput = $('fileInput');
+  dropzone.addEventListener('click', function () { fileInput.click(); });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropzone.addEventListener(ev, function (e) { e.preventDefault(); dropzone.classList.remove('dragover'); });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    if (e.dataTransfer.files.length) readFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files.length) readFile(fileInput.files[0]);
+  });
+
+  function readFile(file) {
+    var reader = new FileReader();
+    reader.onload = function () {
+      inputText.value = reader.result;
+      guessFormat(file.name);
+      convertNow();
+    };
+    reader.readAsText(file);
+  }
+
+  var extMap = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', yaml: 'yaml', yml: 'yaml' };
+  function guessFormat(name) {
+    var ext = name.split('.').pop().toLowerCase();
+    if (extMap[ext]) { inFormat.value = extMap[ext]; return; }
+    inFormat.value = 'auto';
+  }
+
+  function resolveFormat() {
+    var f = inFormat.value;
+    if (f !== 'auto') return f;
+    return AppCore.detectFormat(inputText.value);
+  }
+
+  function showStats(el, text) {
+    var lines = text.trim() === '' ? 0 : text.trim().split(/\r?\n/).length;
+    el.textContent = text === '' ? '' : lines + ' line' + (lines === 1 ? '' : 's') + ' of input';
+  }
+
+  function convertNow() {
+    var text = inputText.value;
+    showStats($('inputStats'), text);
+    $('inputMsg').textContent = '';
+    $('inputMsg').className = 'msg';
+    outputText.value = '';
+    $('outputMsg').textContent = '';
+    $('previewWrap').innerHTML = '';
+    $('previewStats').textContent = '';
+    if (text.trim() === '') return;
+    try {
+      var fmt = resolveFormat();
+      var out = AppCore.convert(text, fmt, outFormat.value);
+      outputText.value = out;
+      $('outputMsg').textContent = 'Detected input: ' + fmt.toUpperCase() + '. Ready.';
+      $('outputMsg').className = 'msg ok';
+      renderPreview(text, fmt);
+    } catch (e) {
+      $('inputMsg').textContent = 'Error: ' + e.message;
+      $('inputMsg').className = 'msg err';
+    }
+  }
+  $('convertBtn').addEventListener('click', convertNow);
+
+  function renderPreview(text, fmt) {
+    try {
+      var data = AppCore.parseInput(text, fmt);
+      var r = AppCore.toRows(data);
+      var maxRows = Math.min(r.rows.length, 8);
+      var cols = r.columns.slice(0, 12);
+      var html = '<table class="preview"><tr>' + cols.map(function (c) {
+        return '<th>' + escapeHtml(c) + '</th>';
+      }).join('') + '</tr>';
+      for (var i = 0; i < maxRows; i++) {
+        html += '<tr>' + cols.map(function (c) {
+          var v = r.rows[i][c];
+          return '<td>' + escapeHtml(v === null || v === undefined ? '' : String(v)) + '</td>';
+        }).join('') + '</tr>';
+      }
+      html += '</table>';
+      $('previewWrap').innerHTML = html;
+      $('previewStats').textContent = r.rows.length + ' rows × ' + r.columns.length + ' columns' +
+        (r.rows.length > maxRows ? ' (showing first ' + maxRows + ')' : '');
+    } catch (e) { /* preview is best-effort */ }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  $('copyBtn').addEventListener('click', function () {
+    if (!outputText.value) return;
+    navigator.clipboard.writeText(outputText.value).then(function () {
+      $('outputMsg').textContent = 'Copied to clipboard.';
+      $('outputMsg').className = 'msg ok';
+    }, function () {
+      outputText.select();
+      document.execCommand('copy');
+    });
+  });
+
+  $('downloadBtn').addEventListener('click', function () {
+    if (!outputText.value) return;
+    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', markdown: 'md' };
+    var blob = new Blob([outputText.value], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'converthut-output.' + (exts[outFormat.value] || 'txt');
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+})();
+</script>
+</body>
+</html>
