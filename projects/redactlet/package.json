@@ -1,6 +1,6 @@
 {
   "name": "redactlet",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Local browser-based text redactor in a single HTML file. Masks emails, IPs, UUIDs, cards and API keys before you paste. No server, no uploads.",
   "type": "module",
   "main": "redaction.js",
