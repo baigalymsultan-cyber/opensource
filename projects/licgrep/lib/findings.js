@@ -141,16 +141,19 @@ export function buildFindings(report) {
     });
   }
 
-  // Monorepo visibility: different licenses across projects.
+  // Monorepo visibility: different licenses across projects. Every detected
+  // id per project is listed, not just the first.
   if (report.projects.length > 1) {
     const perProject = report.projects
-      .map((p) => ({ path: p.path, id: p.detectedIds[0] ?? null }))
-      .filter((p) => p.id);
+      .map((p) => ({ path: p.path, ids: p.detectedIds }))
+      .filter((p) => p.ids.length > 0);
     const distinct = new Map();
-    for (const { path, id } of perProject) {
-      const key = id.toLowerCase();
-      if (!distinct.has(key)) distinct.set(key, { id, projects: [] });
-      distinct.get(key).projects.push(path);
+    for (const { path, ids } of perProject) {
+      for (const id of ids) {
+        const key = id.toLowerCase();
+        if (!distinct.has(key)) distinct.set(key, { id, projects: [] });
+        if (!distinct.get(key).projects.includes(path)) distinct.get(key).projects.push(path);
+      }
     }
     if (distinct.size > 1) {
       const listing = [...distinct.values()]
