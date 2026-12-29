@@ -1,0 +1,234 @@
+// FileWisp — transfer engine, transport-agnostic.
+// The transport is any object with the DataChannel-ish surface:
+//   send(data: ArrayBuffer|Uint8Array|string), binaryType support,
+//   plus events wired by the caller via .ondata / state callbacks.
+// This keeps the protocol logic testable without a real WebRTC stack.
+
+import { deriveKey, encryptRecord, decryptRecord, randomSalt } from './crypto.js';
+import { MSG, FRAME_KIND, frameChunk, parseFrame, parseControl } from './wire.js';
+import { ChunkAssembler } from './chunker.js';
+
+const CHUNK_SIZE = 64 * 1024;
+// Stop pushing when the buffered amount crosses this; resume on the low event.
+const HIGH_WATER = 4 * 1024 * 1024;
+const LOW_WATER = 512 * 1024;
+
+export class SenderSession {
+  /**
+   * @param transport {RTCDataChannel-like} must support send(), bufferedAmount,
+   *        and setHandlers({ onmessage, onbufferedamountlow }).
+   * @param file {File|Blob}
+   * @param onprogress {Function} (sentChunks, totalChunks)
+   * @param password {string} optional
+   */
+  constructor(transport, file, { onprogress = () => {}, password = null, chunkSize = CHUNK_SIZE } = {}) {
+    this.transport = transport;
+    this.file = file;
+    this.onprogress = onprogress;
+    this.password = password;
+    this.chunkSize = chunkSize;
+    this.acked = 0; // highest contiguously acked chunk
+    this.key = null;
+    this.salt = null;
+    this.stopped = false;
+  }
+
+  async run() {
+    const { chunkCount } = await import('./wire.js');
+    const { buildManifest } = await import('./chunker.js');
+    const manifest = await buildManifest(this.file, this.chunkSize);
+    const total = manifest.totalChunks;
+    this.total = total;
+
+    if (this.password) {
+      this.salt = randomSalt();
+      this.key = await deriveKey(this.password, this.salt);
+      this.transport.send(JSON.stringify({
+        t: MSG.SALT,
+        saltB64: btoa(String.fromCharCode(...this.salt)),
+        iterations: 250000,
+      }));
+    }
+
+    // Inline manifest: hashes are computed on the fly per chunk.
+    this.transport.send(JSON.stringify({
+      t: MSG.MANIFEST,
+      manifest,
+    }));
+
+    return new Promise((resolve, reject) => {
+      this.resolve = resolve;
+      this.reject = reject;
+      this.pump();
+    });
+  }
+
+  async pump() {
+    if (this.stopped) return;
+    while (this.acked < this.total && this.transport.bufferedAmount < HIGH_WATER) {
+      await this.sendChunk(this.acked); // send one ahead of the ack cursor
+      // Wait for ack before advancing: simple stop-and-wait keeps the
+      // resume point exact. Throughput stays fine on a data channel.
+      await new Promise((r) => { this.ackWaiter = r; });
+      if (this.stopped) return;
+    }
+    if (this.acked >= this.total) {
+      this.transport.send(JSON.stringify({ t: MSG.DONE }));
+      this.resolve?.();
+      this.resolve = null;
+      this.reject = null;
+    }
+  }
+
+  async sendChunk(index) {
+    const offset = index * this.chunkSize;
+    const end = Math.min(offset + this.chunkSize, this.file.size);
+    const bytes = new Uint8Array(await this.file.slice(offset, end).arrayBuffer());
+    if (this.key) {
+      const record = await encryptRecord(this.key, bytes);
+      this.transport.send(frameChunk(FRAME_KIND.ENCRYPTED, index, record));
+    } else {
+      this.transport.send(frameChunk(FRAME_KIND.RAW, index, bytes));
+    }
+  }
+
+  handleControl(raw) {
+    let msg;
+    try {
+      msg = parseControl(raw);
+    } catch {
+      return;
+    }
+    if (msg.t === MSG.ACK) {
+      if (Number.isInteger(msg.i) && msg.i >= this.acked && msg.i < this.total) {
+        this.acked = msg.i + 1;
+        this.onprogress(this.acked, this.total);
+        if (this.ackWaiter) {
+          const w = this.ackWaiter;
+          this.ackWaiter = null;
+          w();
+        }
+      }
+    } else if (msg.t === MSG.ERROR && this.reject) {
+      const err = new Error(`receiver error: ${msg.code || 'unknown'}`);
+      this.stop();
+      this.reject(err);
+    }
+  }
+
+  handleBinary(buffer) {
+    // Sender only receives control messages; binary from receiver is ignored.
+    try {
+      const { kind } = parseFrame(buffer);
+      void kind; // ignored deliberately
+    } catch {
+      /* ignore malformed frames */
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.ackWaiter) {
+      const w = this.ackWaiter;
+      this.ackWaiter = null;
+      w();
+    }
+  }
+}
+
+export class ReceiverSession {
+  /**
+   * @param transport {RTCDataChannel-like}
+   * @param onprogress {Function} (receivedChunks, totalChunks)
+   * @param password {string} optional — must match the sender's
+   */
+  constructor(transport, { onprogress = () => {}, password = null } = {}) {
+    this.transport = transport;
+    this.onprogress = onprogress;
+    this.password = password;
+    this.key = null;
+    this.assembler = null;
+    this.complete = false;
+  }
+
+  async handleControl(raw) {
+    let msg;
+    try {
+      msg = parseControl(raw);
+    } catch {
+      return;
+    }
+    if (msg.t === MSG.SALT) {
+      if (!this.password) return; // unexpected; sender will fail on decrypt
+      const salt = Uint8Array.from(atob(msg.saltB64), (c) => c.charCodeAt(0));
+      this.key = await deriveKey(this.password, salt, msg.iterations || 250000);
+    } else if (msg.t === MSG.MANIFEST) {
+      this.assembler = new ChunkAssembler(msg.manifest);
+    } else if (msg.t === MSG.DONE) {
+      this.complete = this.assembler !== null && this.assembler.isComplete();
+    }
+  }
+
+  /** Handle an incoming binary frame. Returns {index, ok, duplicate} or {index, error}. */
+  async handleBinary(buffer) {
+    if (!this.assembler) throw new Error('chunk before manifest');
+    let frame;
+    try {
+      frame = parseFrame(buffer);
+    } catch (e) {
+      return { index: -1, error: e.message };
+    }
+    let bytes = frame.payload;
+    if (frame.kind === FRAME_KIND.ENCRYPTED) {
+      if (!this.key) return { index: frame.index, error: 'encrypted chunk but no key' };
+      try {
+        bytes = new Uint8Array(await decryptRecord(this.key, bytes));
+      } catch {
+        this.transport?.send?.(JSON.stringify({ t: MSG.ERROR, code: 'decrypt-failed' }));
+        return { index: frame.index, error: 'decrypt-failed' };
+      }
+    }
+    try {
+      const added = await this.assembler.addChunk(frame.index, bytes);
+      if (added) {
+        this.onprogress(this.assembler.received.size, this.assembler.total);
+        this.transport.send(JSON.stringify({ t: MSG.ACK, i: frame.index }));
+      }
+      return { index: frame.index, ok: true, duplicate: !added };
+    } catch (e) {
+      return { index: frame.index, error: e.message };
+    }
+  }
+
+  /** The received file as a Blob, if complete. */
+  getFile() {
+    if (!this.assembler || !this.assembler.isComplete()) return null;
+    return this.assembler.assemble();
+  }
+}
+
+/** Attach a data channel to a session's handlers and wire control/binary routing.
+ *  Messages are processed strictly in arrival order (a SALT must finish
+ *  deriving the key before the first encrypted chunk is handled), and
+ *  handler exceptions are surfaced as ERROR control messages instead of
+ *  silent unhandled rejections. */
+export function wireChannel(channel, session) {
+  let tail = Promise.resolve();
+  channel.onmessage = (event) => {
+    tail = tail.then(async () => {
+      try {
+        if (typeof event.data === 'string') {
+          await session.handleControl(event.data);
+        } else {
+          await session.handleBinary(event.data);
+        }
+      } catch (e) {
+        console.error('FileWisp channel handler error:', e);
+        try {
+          channel.send(JSON.stringify({ t: 'error', code: 'handler-error', message: String(e.message || e) }));
+        } catch { /* channel closed */ }
+      }
+    });
+  };
+  return channel;
+}

@@ -1,0 +1,93 @@
+// FileWisp — UI strings, RU + EN.
+
+export const LANGS = ['en', 'ru'];
+
+export const STRINGS = {
+  en: {
+    appTitle: 'FileWisp',
+    tagline: 'Browser-to-browser file transfer. No accounts, no storage, no traces.',
+    send: 'Send a file',
+    receive: 'Receive a file',
+    pickFile: 'Choose a file or drop it here',
+    password: 'Optional password',
+    passwordHint: 'Adds an AES-256-GCM layer on top of the encrypted channel. Receiver must enter the same password.',
+    createLink: 'Create transfer link',
+    linkReady: 'Share this link or QR with the receiver:',
+    copy: 'Copy',
+    copied: 'Copied!',
+    waitingReceiver: 'Waiting for the receiver to open the link…',
+    receiverConnected: 'Receiver connected. Transfer started.',
+    transferComplete: 'Transfer complete — every chunk verified.',
+    receiverGet: 'Open the link you received, then the transfer starts automatically.',
+    enterPassword: 'This transfer is password-protected. Enter the password:',
+    wrongPassword: 'Wrong password or corrupted data.',
+    receiving: 'Receiving',
+    saveFile: 'Save file',
+    connection: 'Connection',
+    connDirect: 'direct',
+    connRelay: 'relay (TURN)',
+    connUnknown: 'connecting…',
+    transferPaused: 'Transfer paused (tab in background or connection lost). It resumes automatically.',
+    linkExpired: 'Transfer session is over. Ask the sender for a fresh link.',
+    keepOpen: 'Keep both tabs open during the transfer.',
+    limitations: 'Limitations',
+    limitsText: 'FileWisp works when a direct WebRTC connection is possible. Behind strict corporate NATs or UDP-blocking firewalls a TURN relay is required — this demo ships without one, so some networks will not connect. The free public signaling broker sees only connection metadata, never file contents. Closing either tab ends the transfer permanently.',
+    privacy: 'Privacy',
+    privacyText: 'File data never touches any server: it travels directly between browsers over an encrypted WebRTC channel. No accounts, no storage, no tracking. The page loads PeerJS and the QR library from public CDNs.',
+    langToggle: 'Русский',
+    footer: 'Free, open source (MIT). Works where a WebRTC connection works.',
+    errorGeneric: 'Something went wrong. Check the console for details.',
+    dropHere: 'Drop to select',
+    sizeLabel: 'Size',
+    chunksLabel: 'Chunks',
+    restart: 'Start over',
+  },
+  ru: {
+    appTitle: 'FileWisp',
+    tagline: 'Передача файлов из браузера в браузер. Без аккаунтов, без хранения, без следов.',
+    send: 'Отправить файл',
+    receive: 'Получить файл',
+    pickFile: 'Выберите файл или перетащите сюда',
+    password: 'Пароль (необязательно)',
+    passwordHint: 'Добавляет слой AES-256-GCM поверх зашифрованного канала. Получатель должен ввести тот же пароль.',
+    createLink: 'Создать ссылку передачи',
+    linkReady: 'Отправьте ссылку или QR получателю:',
+    copy: 'Копировать',
+    copied: 'Скопировано!',
+    waitingReceiver: 'Ожидаем, пока получатель откроет ссылку…',
+    receiverConnected: 'Получатель подключился. Передача началась.',
+    transferComplete: 'Передача завершена — все части проверены.',
+    receiverGet: 'Откройте полученную ссылку — передача начнётся автоматически.',
+    enterPassword: 'Передача защищена паролем. Введите пароль:',
+    wrongPassword: 'Неверный пароль или повреждённые данные.',
+    receiving: 'Получение',
+    saveFile: 'Сохранить файл',
+    connection: 'Соединение',
+    connDirect: 'прямое',
+    connRelay: 'через TURN-ретранслятор',
+    connUnknown: 'устанавливается…',
+    transferPaused: 'Передача на паузе (вкладка в фоне или обрыв связи). Продолжится автоматически.',
+    linkExpired: 'Сессия передачи завершена. Попросите новую ссылку у отправителя.',
+    keepOpen: 'Держите обе вкладки открытыми во время передачи.',
+    limitations: 'Ограничения',
+    limitsText: 'FileWisp работает, когда возможно прямое WebRTC-соединение. За строгими корпоративными NAT или файрволами, блокирующими UDP, нужен TURN-ретранслятор — в этой сборке его нет, поэтому часть сетей не подключится. Бесплатный публичный сигнальный брокер видит только метаданные соединения, но не содержимое файлов. Закрытие любой из вкладок окончательно завершает передачу.',
+    privacy: 'Приватность',
+    privacyText: 'Файлы не касаются серверов: они идут напрямую между браузерами по зашифрованному WebRTC-каналу. Без аккаунтов, без хранения, без слежки. Страница загружает PeerJS и QR-библиотеку с публичных CDN.',
+    langToggle: 'English',
+    footer: 'Бесплатно, открытый код (MIT). Работает там, где работает WebRTC.',
+    errorGeneric: 'Что-то пошло не так. Подробности в консоли.',
+    dropHere: 'Отпустите, чтобы выбрать',
+    sizeLabel: 'Размер',
+    chunksLabel: 'Части',
+    restart: 'Начать заново',
+  },
+};
+
+export function detectLang(navLang = typeof navigator !== 'undefined' ? navigator.language : 'en') {
+  return (navLang || 'en').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+
+export function t(lang, key) {
+  const dict = STRINGS[lang] || STRINGS.en;
+  return dict[key] ?? STRINGS.en[key] ?? key;
+}

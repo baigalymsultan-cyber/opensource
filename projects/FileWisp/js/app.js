@@ -1,0 +1,220 @@
+// FileWisp — browser wiring: PeerJS signaling, QR, UI state, downloads.
+// PeerJS and the QR generator are loaded globally by index.html.
+
+import { detectLang, t } from '../lib/i18n.js';
+import { SenderSession, ReceiverSession, wireChannel } from '../lib/transfer.js';
+
+const PEERJS_CDN_OK = typeof Peer !== 'undefined';
+const state = {
+  lang: localStorage.getItem('filewisp-lang') || detectLang(),
+  file: null,
+  session: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function applyLang() {
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    el.textContent = t(state.lang, el.dataset.i18n);
+  });
+  $('lang-toggle').textContent = t(state.lang, 'langToggle');
+  localStorage.setItem('filewisp-lang', state.lang);
+}
+
+function show(id) {
+  document.querySelectorAll('.panel').forEach((p) => p.classList.add('hidden'));
+  $(id).classList.remove('hidden');
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return `${n} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let v = n;
+  let u = 'B';
+  for (const next of units) {
+    if (v < 1024) break;
+    v /= 1024;
+    u = next;
+  }
+  return `${v.toFixed(1)} ${u}`;
+}
+
+function renderQr(text, target) {
+  const el = $(target);
+  el.innerHTML = '';
+  if (typeof qrcode === 'undefined') return;
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+}
+
+function setStatus(key, kind = '') {
+  const el = $('status');
+  el.textContent = t(state.lang, key);
+  el.className = `status ${kind}`;
+}
+
+function setProgress(done, total) {
+  const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+  $('progress-fill').style.width = `${pct}%`;
+  $('progress-text').textContent = `${pct}% (${done}/${total})`;
+}
+
+async function watchConnection(pc) {
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    if (pc.connectionState === 'closed' || pc.connectionState === 'failed') return;
+    try {
+      const stats = await pc.getStats();
+      let type = null;
+      stats.forEach((rep) => {
+        if (rep.type === 'candidate-pair' && rep.state === 'succeeded' && rep.nominated) {
+          const local = stats.get(rep.localCandidateId);
+          if (local && local.candidateType) type = local.candidateType;
+        }
+      });
+      if (type === 'relay') $('conn-type').textContent = t(state.lang, 'connRelay');
+      else if (type) $('conn-type').textContent = t(state.lang, 'connDirect');
+    } catch {
+      return;
+    }
+  }
+}
+
+// ---- Sender flow ----
+
+async function createLink() {
+  if (!state.file) return;
+  if (!PEERJS_CDN_OK) {
+    setStatus('errorGeneric', 'error');
+    return;
+  }
+  const password = $('password').value;
+  const peer = new Peer();
+  setStatus('waitingReceiver');
+  $('qr').innerHTML = '';
+
+  peer.on('open', (id) => {
+    const url = `${location.origin}${location.pathname}#${id}`;
+    $('share-link').textContent = url;
+    renderQr(url, 'qr');
+    show('share-panel');
+  });
+  peer.on('connection', (conn) => {
+    conn.on('open', async () => {
+      conn.binaryType = 'arraybuffer';
+      setStatus('receiverConnected');
+      watchConnection(peer);
+      const senderSession = new SenderSession(conn, state.file, {
+        password: password || null,
+        onprogress: setProgress,
+      });
+      wireChannel(conn, senderSession); // route messages into the session
+      try {
+        await senderSession.run();
+        setStatus('transferComplete', 'ok');
+      } catch (e) {
+        console.error(e);
+        setStatus('errorGeneric', 'error');
+      }
+    });
+    conn.on('close', () => {
+      if (!$('status').classList.contains('ok')) setStatus('linkExpired', 'error');
+    });
+  });
+  peer.on('error', (err) => {
+    console.error(err);
+    setStatus('errorGeneric', 'error');
+  });
+}
+
+// ---- Receiver flow ----
+
+async function receiveFlow() {
+  const peerId = location.hash.slice(1);
+  if (!peerId) return;
+  show('receive-panel');
+  if (!PEERJS_CDN_OK) {
+    setStatus('errorGeneric', 'error');
+    return;
+  }
+  const receiver = new ReceiverSession(null, {
+    password: $('recv-password').value || null,
+    onprogress: (done, total) => {
+      setStatus('receiving');
+      setProgress(done, total);
+    },
+  });
+  const peer = new Peer();
+  peer.on('open', () => {
+    const conn = peer.connect(peerId, { reliable: true });
+    conn.on('open', () => {
+      conn.binaryType = 'arraybuffer';
+      watchConnection(peer);
+      wireChannel(conn, receiver);
+    });
+  });
+  peer.on('error', (err) => {
+    console.error(err);
+    setStatus('linkExpired', 'error');
+  });
+  const poll = setInterval(() => {
+    const blob = receiver.getFile();
+    if (blob) {
+      clearInterval(poll);
+      setStatus('transferComplete', 'ok');
+      const url = URL.createObjectURL(blob);
+      $('download').href = url;
+      $('download').download = receiver.assembler.manifest.name;
+      $('download').classList.remove('hidden');
+      $('recv-password-row').classList.add('hidden');
+    }
+  }, 500);
+  window.__filewispReceiver = receiver; // for manual password retry
+}
+
+// ---- Wiring ----
+
+function initDropZone() {
+  const zone = $('drop-zone');
+  const input = $('file-input');
+  zone.addEventListener('click', () => input.click());
+  zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    zone.classList.remove('over');
+    if (e.dataTransfer.files.length > 0) setFile(e.dataTransfer.files[0]);
+  });
+  input.addEventListener('change', () => {
+    if (input.files.length > 0) setFile(input.files[0]);
+  });
+}
+
+function setFile(file) {
+  state.file = file;
+  $('file-info').textContent = `${file.name} — ${fmtBytes(file.size)}`;
+  $('file-info').classList.remove('hidden');
+  $('create-link').disabled = false;
+}
+
+function init() {
+  applyLang();
+  initDropZone();
+  $('lang-toggle').addEventListener('click', () => {
+    state.lang = state.lang === 'en' ? 'ru' : 'en';
+    applyLang();
+  });
+  $('create-link').addEventListener('click', createLink);
+  $('copy-link').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('share-link').textContent);
+    $('copy-link').textContent = t(state.lang, 'copied');
+  });
+  if (location.hash.length > 1) receiveFlow();
+}
+
+if (typeof document !== 'undefined' && document.getElementById('app')) {
+  document.addEventListener('DOMContentLoaded', init);
+}

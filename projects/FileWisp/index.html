@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="FileWisp — browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces.">
+  <title>FileWisp — send files without a server</title>
+  <style>
+    :root {
+      --bg: #0f1420; --card: #1a2233; --text: #e8ecf4; --muted: #8b95a8;
+      --accent: #4f8cff; --accent-hover: #3d7af0; --ok: #3fb26f; --err: #e05d5d;
+      --border: #2a3550; --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+      padding: 2rem 1rem;
+    }
+    .container { width: 100%; max-width: 560px; }
+    header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1.5rem; }
+    h1 { font-size: 1.8rem; letter-spacing: -0.5px; }
+    h1 span { color: var(--accent); }
+    #lang-toggle {
+      background: none; border: 1px solid var(--border); color: var(--muted);
+      padding: 0.35rem 0.8rem; border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+    }
+    #lang-toggle:hover { color: var(--text); border-color: var(--accent); }
+    .tagline { color: var(--muted); font-size: 0.95rem; margin-bottom: 2rem; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.5rem; margin-bottom: 1.25rem;
+    }
+    .hidden { display: none !important; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 0.75rem 0 0.3rem; }
+    input[type="text"], input[type="password"] {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.95rem;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 0.3rem; }
+    button.primary {
+      width: 100%; background: var(--accent); color: #fff; border: none;
+      border-radius: 10px; padding: 0.8rem; font-size: 1rem; font-weight: 600;
+      cursor: pointer; margin-top: 1rem;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:disabled { opacity: 0.5; cursor: default; }
+    button.secondary {
+      background: none; color: var(--accent); border: 1px solid var(--accent);
+      border-radius: 10px; padding: 0.6rem 1rem; font-size: 0.9rem; cursor: pointer;
+    }
+    #drop-zone {
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 2.2rem 1rem; text-align: center; color: var(--muted);
+      cursor: pointer; transition: border-color 0.15s, color 0.15s;
+    }
+    #drop-zone.over { border-color: var(--accent); color: var(--accent); }
+    #file-info { margin-top: 0.8rem; color: var(--text); font-size: 0.9rem; }
+    #share-link {
+      word-break: break-all; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.7rem; font-size: 0.85rem; margin: 0.8rem 0; color: var(--text);
+    }
+    #qr { display: flex; justify-content: center; margin: 1rem 0; background: #fff; border-radius: 10px; padding: 8px; }
+    #qr svg { width: 200px; height: 200px; }
+    .status { font-size: 0.95rem; color: var(--muted); min-height: 1.4em; margin: 0.8rem 0; }
+    .status.ok { color: var(--ok); }
+    .status.error { color: var(--err); }
+    .progress-track { background: var(--bg); border-radius: 6px; height: 10px; overflow: hidden; margin: 0.6rem 0; }
+    #progress-fill { background: var(--accent); height: 100%; width: 0; transition: width 0.2s; }
+    #progress-text { font-size: 0.8rem; color: var(--muted); }
+    .row { display: flex; gap: 0.6rem; align-items: center; }
+    details { color: var(--muted); font-size: 0.85rem; margin-top: 1rem; }
+    details summary { cursor: pointer; color: var(--text); margin-bottom: 0.4rem; }
+    details p { margin: 0.5rem 0; line-height: 1.5; }
+    footer { margin-top: 2rem; color: var(--muted); font-size: 0.8rem; text-align: center; }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="container" id="app">
+    <header>
+      <h1>File<span>Wisp</span></h1>
+      <button id="lang-toggle" type="button">Русский</button>
+    </header>
+    <p class="tagline" data-i18n="tagline"></p>
+
+    <!-- Sender: file pick -->
+    <section class="card panel" id="send-panel">
+      <div id="drop-zone">
+        <span data-i18n="pickFile"></span>
+        <input type="file" id="file-input" class="hidden">
+      </div>
+      <div id="file-info" class="hidden"></div>
+      <label for="password" data-i18n="password"></label>
+      <input type="password" id="password" autocomplete="new-password">
+      <p class="hint" data-i18n="passwordHint"></p>
+      <button class="primary" id="create-link" disabled data-i18n="createLink"></button>
+    </section>
+
+    <!-- Sender: share -->
+    <section class="card panel hidden" id="share-panel">
+      <p data-i18n="linkReady"></p>
+      <div id="share-link"></div>
+      <div class="row">
+        <button class="secondary" id="copy-link" data-i18n="copy"></button>
+        <span id="conn-type"></span>
+      </div>
+      <div id="qr"></div>
+      <div class="status" id="status"></div>
+      <div class="progress-track"><div id="progress-fill"></div></div>
+      <div id="progress-text"></div>
+    </section>
+
+    <!-- Receiver -->
+    <section class="card panel hidden" id="receive-panel">
+      <p data-i18n="receiverGet"></p>
+      <div id="recv-password-row">
+        <label for="recv-password" data-i18n="enterPassword"></label>
+        <input type="password" id="recv-password" autocomplete="off">
+      </div>
+      <div class="status" id="status"></div>
+      <div class="progress-track"><div id="progress-fill"></div></div>
+      <div id="progress-text"></div>
+      <a id="download" class="primary hidden" style="display:block;text-align:center;text-decoration:none;color:#fff;background:var(--ok);border-radius:10px;padding:0.8rem;margin-top:1rem" data-i18n="saveFile"></a>
+    </section>
+
+    <details class="card" id="about">
+      <summary data-i18n="limitations"></summary>
+      <p><strong data-i18n="limitations"></strong> <span data-i18n="limitsText"></span></p>
+      <p><strong data-i18n="privacy"></strong> <span data-i18n="privacyText"></span></p>
+    </details>
+
+    <footer data-i18n="footer"></footer>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

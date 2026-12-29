@@ -1,0 +1,28 @@
+{
+  "name": "filewisp",
+  "version": "0.1.0",
+  "description": "Browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces.",
+  "license": "MIT",
+  "author": "Sultan Baigalym <baigalymsultan@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/baigalymsultan-cyber/FileWisp.git"
+  },
+  "keywords": [
+    "webrtc",
+    "file-transfer",
+    "p2p",
+    "peer-to-peer",
+    "encryption",
+    "browser",
+    "no-server"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/",
+    "serve": "python3 -m http.server 8080"
+  }
+}

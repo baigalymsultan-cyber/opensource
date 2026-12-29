@@ -1,0 +1,135 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SenderSession, ReceiverSession, wireChannel } from '../lib/transfer.js';
+
+const CHUNK = 16;
+
+// In-memory pair of channels with the DataChannel surface used by the sessions.
+function mockPair() {
+  const A = {};
+  const B = {};
+  const mk = (channel, peerChannel) => {
+    channel.bufferedAmount = 0;
+    channel.onmessage = null;
+    channel.send = (data) => {
+      // Deliver asynchronously, like a real channel.
+      queueMicrotask(() => {
+        const msg = typeof data === 'string'
+          ? data
+          : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+        peerChannel.onmessage?.({ data: msg });
+      });
+    };
+  };
+  A.channel = {};
+  B.channel = {};
+  mk(A.channel, B.channel);
+  mk(B.channel, A.channel);
+  return { A, B };
+}
+
+function fakeFile(bytes, name = 'photo.bin', type = 'image/png') {
+  return {
+    name,
+    size: bytes.byteLength,
+    type,
+    slice(start, end) {
+      const out = bytes.slice(start, end);
+      return { arrayBuffer: async () => out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) };
+    },
+  };
+}
+
+async function runTransfer(bytes, { password = null, name = 'photo.bin' } = {}) {
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, name);
+  const sender = new SenderSession(A.channel, file, { password, chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, { password });
+
+  let senderProgress = [];
+  sender.onprogress = (d, t) => senderProgress.push([d, t]);
+  let receiverProgress = [];
+  receiver.onprogress = (d, t) => receiverProgress.push([d, t]);
+
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+
+  const runP = sender.run();
+  await runP;
+  assert.ok(receiver.complete, 'receiver marked complete');
+  const blob = receiver.getFile();
+  assert.ok(blob, 'blob assembled');
+  const got = new Uint8Array(await blob.arrayBuffer());
+  assert.equal(got.length, bytes.length);
+  assert.deepEqual([...got], [...bytes]);
+  assert.equal(blob.type, 'image/png');
+  return { sender, receiver, senderProgress, receiverProgress, manifest: receiver.assembler.manifest };
+}
+
+test('plain transfer end-to-end over mock channel', async () => {
+  const bytes = new Uint8Array(50).map((_, i) => (i * 11) % 253);
+  const { sender, receiverProgress, manifest } = await runTransfer(bytes);
+  assert.equal(sender.acked, sender.total);
+  assert.equal(manifest.name, 'photo.bin');
+  assert.equal(receiverProgress.at(-1)[0], receiverProgress.at(-1)[1]);
+});
+
+test('password-protected transfer end-to-end', async () => {
+  const bytes = new TextEncoder().encode('TOP SECRET attachment payload 1234567890');
+  const { sender, receiver } = await runTransfer(bytes, { password: 's3cret', name: 'notes.txt' });
+  assert.equal(sender.key !== null, true);
+  assert.equal(receiver.key !== null, true);
+  const blob = receiver.getFile();
+  const got = new TextDecoder().decode(await blob.arrayBuffer());
+  assert.equal(got, 'TOP SECRET attachment payload 1234567890');
+});
+
+test('receiver with wrong password cannot read chunks', async () => {
+  const bytes = new TextEncoder().encode('classified data payload');
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, 'secret.txt');
+  const sender = new SenderSession(A.channel, file, { password: 'right', chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, { password: 'WRONG' });
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  await assert.rejects(sender.run(), /decrypt-failed/);
+  assert.equal(receiver.getFile(), null);
+});
+
+test('duplicate chunk delivery does not double-count', async () => {
+  const bytes = new Uint8Array(CHUNK).fill(7);
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, 'dup.bin');
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, {});
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  await sender.run();
+  const before = receiver.assembler.received.size;
+  const { frameChunk, FRAME_KIND } = await import('../lib/wire.js');
+  const res = await receiver.handleBinary(frameChunk(FRAME_KIND.RAW, 0, bytes).buffer);
+  assert.equal(res.duplicate, true);
+  assert.equal(receiver.assembler.received.size, before);
+});
+
+test('empty file transfers as a single empty chunk', async () => {
+  const bytes = new Uint8Array(0);
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, 'empty.dat');
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, {});
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  await sender.run();
+  const blob = receiver.getFile();
+  assert.ok(blob);
+  assert.equal(blob.size, 0);
+});
+
+test('manifest sent before chunks (receiver rejects chunk before manifest)', async () => {
+  const noManifestReceiver = new ReceiverSession(mockPair().B.channel, {});
+  await assert.rejects(
+    () => noManifestReceiver.handleBinary(new Uint8Array(10).buffer),
+    /chunk before manifest/,
+  );
+});
