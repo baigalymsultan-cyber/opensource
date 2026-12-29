@@ -1,0 +1,39 @@
+{
+  "name": "gitnope",
+  "version": "0.1.0",
+  "description": "Audit your .gitignore: tracked-but-ignored files, dead patterns, redundant rules.",
+  "main": "lib/audit.js",
+  "type": "module",
+  "bin": {
+    "gitnope": "bin/gitnope.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "gitignore",
+    "git",
+    "audit",
+    "lint",
+    "cli",
+    "developer-tools"
+  ],
+  "author": "Sultan Baigalym <baigalymsultan@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baigalymsultan-cyber/opensource",
+    "directory": "projects/gitnope"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}
