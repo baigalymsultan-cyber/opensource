@@ -62,6 +62,18 @@ test('does not match inside a longer dotted number', () => {
   assert.strictEqual(r.counts.ipv4, undefined);
 });
 
+test('detects an IPv4 at the end of a sentence', () => {
+  const r = redact('server at 10.0.0.1.');
+  assert.strictEqual(r.text, 'server at [REDACTED:ipv4].');
+  assert.strictEqual(r.counts.ipv4, 1);
+});
+
+test('detects an IPv4 followed by a port', () => {
+  const r = redact('connect to 10.0.0.1:8080 now');
+  assert.strictEqual(r.text, 'connect to [REDACTED:ipv4]:8080 now');
+  assert.strictEqual(r.counts.ipv4, 1);
+});
+
 // ---------- uuid ----------
 
 test('detects a UUID', () => {

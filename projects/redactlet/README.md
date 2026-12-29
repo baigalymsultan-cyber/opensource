@@ -57,7 +57,7 @@ Add your own regex in the "Custom patterns" card. Give it a name — matches are
 | `ipv4` | four octets 0–255, not embedded in longer dotted numbers | format only |
 | `apikey` | `sk-…` (16+ chars), `ghp_…` (20+ chars), `AKIA` + 16 uppercase/digits, or a bare 32+ char base64url/hex token not embedded in a path or dotted name | format only |
 
-When two detectors claim overlapping spans, the earlier-starting match wins; ties go to the more specific detector (card over UUID over API key over email over IPv4).
+When two detectors claim overlapping spans, the earlier-starting match wins; ties go to the more specific detector, in this order: custom > card > uuid > email > ipv4 > apikey (an API-key-shaped token is the lowest priority — a card, UUID, email, or IPv4 overlapping it wins).
 
 ## Limitations — read this before trusting the output
 
@@ -67,6 +67,10 @@ When two detectors claim overlapping spans, the earlier-starting match wins; tie
 - **False positives happen.** A 16-digit order number that happens to pass Luhn will be masked as a card; a long random-looking filename can be masked as an API key. Review what was masked and why.
 - **Card detection is checksum-verified, not issuer-verified.** Any 13–19 digit sequence passing Luhn is masked — including non-card numbers that pass it.
 - **Partial mode leaks the last 4 characters.** That is its purpose (recognising a card or key you own), but those characters are still real data.
+- **Any word of 32+ characters is masked as an API key.** Long random strings, hashes, encoded blobs — anything matching the bare-token shape gets the apikey mask, even if it is not a secret.
+- **Version strings can be masked as IPv4.** Anything shaped like four 0–255 octets (`1.2.3.4`) is detected as an IP address, including software versions that happen to look like one.
+- **Custom patterns can hang the tab.** A user-supplied regex with catastrophic backtracking (e.g. nested quantifiers) can freeze the page; there is no sandboxing of custom patterns.
+- **Multiple keys on one line silently become a string.** YAML-style `key: value` shapes inside custom patterns or detector input are not structured — several `name: value` pairs on one line are treated as plain text.
 - **Custom patterns are user-supplied regex.** A broken pattern is your responsibility; the UI validates syntax only.
 - **Always review the output yourself** before pasting it anywhere. The counters tell you what was masked — not what was missed.
 
