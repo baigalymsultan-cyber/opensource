@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
-import { audit } from '../scripts/audit.mjs';
+import { audit, isIgnoredByGitignore } from '../scripts/audit.mjs';
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 
@@ -127,4 +127,64 @@ test('regression: files larger than 1MB get a skipped-secret-scan finding', asyn
   const f = audit(dir).filter((x) => x.file === 'huge.txt');
   assert.ok(f.some((x) => x.severity === 'info' && /skipped secret scan/i.test(x.explanation)), 'expected skip notice for >1MB file');
   assert.ok(f.some((x) => x.severity === 'warn' && /1MB/.test(x.explanation)), 'expected large-file warn');
+});
+
+// --- regression tests for the .gitignore env-coverage warn ---
+
+async function withRepo(files) {
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'ppc-gi-'));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  return dir;
+}
+
+test('warn: .env present and .gitignore does not ignore it', async () => {
+  const dir = await withRepo({ '.env': 'KEY=value\n', '.gitignore': 'node_modules/\n' });
+  const f = audit(dir).filter((x) => x.file === '.gitignore' && /not ignored/i.test(x.explanation));
+  assert.ok(f.some((x) => x.severity === 'warn'), 'expected env-coverage warn');
+  assert.match(f[0].explanation, /\.env\b/);
+  assert.match(f[0].suggestedFix, /\.env/i);
+});
+
+test('no warn: .gitignore covers the .env file', async () => {
+  const dir = await withRepo({ '.env': 'KEY=value\n', '.gitignore': '.env\nnode_modules/\n' });
+  assert.ok(!audit(dir).some((x) => x.file === '.gitignore' && /not ignored/i.test(x.explanation)));
+});
+
+test('no warn: glob .env.* covers .env.local', async () => {
+  const dir = await withRepo({ '.env.local': 'KEY=value\n', '.gitignore': '.env.*\n!.env.example\n' });
+  assert.ok(!audit(dir).some((x) => x.file === '.gitignore' && /not ignored/i.test(x.explanation)));
+});
+
+test('no warn: basename pattern covers nested config/.env', async () => {
+  const dir = await withRepo({ 'config/.env': 'KEY=value\n', '.gitignore': '.env\n' });
+  assert.ok(!audit(dir).some((x) => x.file === '.gitignore' && /not ignored/i.test(x.explanation)));
+});
+
+test('warn lists every uncovered env file', async () => {
+  const dir = await withRepo({
+    '.env': 'A=1\n',
+    '.env.local': 'B=2\n',
+    '.env.example': 'A=\n',
+    '.gitignore': '.env\n',
+  });
+  const f = audit(dir).find((x) => x.file === '.gitignore' && /not ignored/i.test(x.explanation));
+  assert.ok(f, 'expected env-coverage warn');
+  assert.match(f.explanation, /\.env\.local/);
+  assert.ok(!/\.env\.example/.test(f.explanation), '.env.example must never be listed');
+});
+
+test('isIgnoredByGitignore: negation, anchors, and dir markers', async () => {
+  const gi = '*.log\n!keep.log\n/build/\n/root.txt\n';
+  assert.equal(isIgnoredByGitignore('a/b.log', gi), true);
+  assert.equal(isIgnoredByGitignore('keep.log', gi), false);
+  assert.equal(isIgnoredByGitignore('build/x.js', gi), true);
+  assert.equal(isIgnoredByGitignore('deep/build/x.js', gi), false, 'anchored /build/ must not match nested dirs');
+  assert.equal(isIgnoredByGitignore('root.txt', gi), true);
+  assert.equal(isIgnoredByGitignore('deep/root.txt', gi), false);
+  assert.equal(isIgnoredByGitignore('other.txt', gi), false);
 });

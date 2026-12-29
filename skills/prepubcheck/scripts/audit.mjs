@@ -32,13 +32,65 @@ function walk(dir, root, out = []) {
   return out;
 }
 
+// Minimal .gitignore matcher for the env-file hygiene check. Covers the common
+// cases: comments, blank lines, `!` negation (last match wins), basename
+// patterns matching at any depth, leading-`/` anchors, trailing-`/` directory
+// markers, and `*` globs. Not a full gitignore implementation — the paths we
+// test are plain file paths relative to the scan root.
+export function isIgnoredByGitignore(filePath, gitignoreText) {
+  const segments = filePath.split('/');
+  const base = segments[segments.length - 1];
+  let ignored = false;
+  for (const rawLine of gitignoreText.split('\n')) {
+    let line = rawLine.replace(/\s+$/, '');
+    if (line === '' || line.startsWith('#')) continue;
+    let negate = false;
+    if (line.startsWith('!')) {
+      negate = true;
+      line = line.slice(1);
+    }
+    if (line === '') continue;
+    const dirOnly = line.endsWith('/');
+    if (dirOnly) line = line.slice(0, -1); // a directory marker never matches a file itself
+    const anchored = line.startsWith('/');
+    if (anchored) line = line.slice(1);
+    const re = dirOnly
+      ? dirGlobRegExp(line, anchored)
+      : fileGlobRegExp(line, anchored);
+    if (re.test(dirOnly || anchored ? filePath : base)) ignored = !negate;
+  }
+  return ignored;
+}
+
+function globSegmentsToSource(pattern) {
+  return pattern
+    .split('/')
+    .map((seg) => seg
+      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\*\*/g, '\u0000')
+      .replace(/\*/g, '[^/]*')
+      .replace(/\u0000/g, '.*'))
+    .join('/');
+}
+
+// A pattern without an unescaped `/` matches the basename at any depth.
+function fileGlobRegExp(pattern, anchored) {
+  const src = globSegmentsToSource(pattern);
+  return new RegExp(anchored ? `^${src}$` : `(?:^|/)${src}$`);
+}
+
+// A directory pattern (trailing `/`) ignores everything inside it.
+function dirGlobRegExp(pattern, anchored) {
+  const src = globSegmentsToSource(pattern);
+  return new RegExp(anchored ? `^${src}(/|$)` : `(?:^|/)${src}(/|$)`);
+}
+
 export function audit(root) {
   const findings = [];
   const add = (severity, file, explanation, suggestedFix) =>
     findings.push({ severity, file, explanation, suggestedFix });
 
   const files = walk(root, root);
-  const rel = (f) => relative(root, f) || '.';
 
   // --- secrets in file contents + personal emails/home paths ---
   for (const f of files) {
@@ -79,9 +131,27 @@ export function audit(root) {
     }
   }
 
-  // --- env files presence (even empty-ish) ---
+  // --- env files present but no .gitignore at all ---
   if (files.some((f) => /(^|\/)\.env(\.|$)/.test(f)) && !files.includes('.gitignore')) {
     add('warn', '.gitignore', 'env files present but no .gitignore', 'Add .gitignore with .env and node_modules entries');
+  }
+
+  // --- env-like files present but not covered by an existing .gitignore ---
+  const envLikeFiles = files.filter((f) => {
+    const b = basename(f);
+    return b.startsWith('.env') && b !== '.env.example';
+  });
+  if (envLikeFiles.length > 0 && files.includes('.gitignore')) {
+    let giText = null;
+    try {
+      giText = readFileSync(join(root, '.gitignore'), 'utf8');
+    } catch { giText = null; }
+    if (giText !== null) {
+      const uncovered = envLikeFiles.filter((f) => !isIgnoredByGitignore(f, giText));
+      if (uncovered.length > 0) {
+        add('warn', '.gitignore', `env-like file(s) not ignored: ${uncovered.join(', ')}`, 'Add these .env files to .gitignore (commit a sanitized .env.example instead) — they are at risk of being pushed');
+      }
+    }
   }
 
   // --- LICENSE ---
