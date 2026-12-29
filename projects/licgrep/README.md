@@ -90,7 +90,7 @@ licgrep uses **fingerprints, not a parser**: each supported license is a set of 
 ## Limitations
 
 - **Fingerprints, not a parser.** Heavily edited, reformatted beyond normalization, or shortened license texts fall below the confidence threshold and are reported as `ambiguous: manual review required`. That is intentional — licgrep refuses to guess.
-- **Added or patched clauses are flagged, not silently accepted.** A text that matches a fingerprint but carries substantially more uncovered text than the canonical license — e.g. MIT with a Commons Clause appended — is reported as `modified: manual review required` with the probable base SPDX id and never with full confidence. The extra-text margin is a heuristic calibrated per license, not a legal judgment.
+- **Added or patched clauses are flagged, not silently accepted.** A text that matches a fingerprint but carries substantially more uncovered text than the canonical license — e.g. MIT with a Commons Clause appended — is reported as `modified: manual review required` with the probable base SPDX id and never with full confidence. The extra-text margin is a heuristic calibrated per license, not a legal judgment. Known boundary: fingerprints are sparse for long licenses (Apache, GPL family), so a short excerpt of such a license can absorb an appended clause without tripping the check; the check is reliable for fragment-dense licenses (MIT, ISC, BSD, Unlicense, BSL).
 - **Text concatenated from two licenses is always ambiguous**, never "one of them".
 - **No legal conclusions.** A detected SPDX id says the text resembles a standard license; it does not tell you what you may legally do. Not legal advice.
 - **No network access** — everything runs locally, no dependencies, nothing is uploaded.
