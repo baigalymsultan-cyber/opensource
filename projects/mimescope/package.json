@@ -1,0 +1,39 @@
+{
+  "name": "mimescope",
+  "version": "0.1.0",
+  "description": "Detect the real file type from magic bytes and flag extension mismatches.",
+  "main": "lib/detect.js",
+  "type": "module",
+  "bin": {
+    "mimescope": "bin/mimescope.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "mime",
+    "file-type",
+    "magic-bytes",
+    "file-signature",
+    "cli",
+    "security"
+  ],
+  "author": "Sultan Baigalym <baigalymsultan@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baigalymsultan-cyber/opensource",
+    "directory": "projects/mimescope"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}
