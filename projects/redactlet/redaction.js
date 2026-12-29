@@ -163,4 +163,21 @@ function redact(text, options) {
   return { text: out, counts: counts, findings: findings };
 }
 
-export { DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue };
+/**
+ * Decide how a Copy action should run in the current environment.
+ * Secure contexts (https/localhost) expose the async clipboard API; plain
+ * http pages do not, so the legacy execCommand path applies; with neither,
+ * copying is impossible and the UI must say so explicitly.
+ * Returns 'async-clipboard' | 'exec-command' | 'unavailable'.
+ */
+function copyPlan(nav, doc) {
+  if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+    return 'async-clipboard';
+  }
+  if (doc && typeof doc.execCommand === 'function') {
+    return 'exec-command';
+  }
+  return 'unavailable';
+}
+
+export { DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan };

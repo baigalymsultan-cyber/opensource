@@ -8,12 +8,16 @@
 :root {
   --bg: #f5f6f8; --surface: #ffffff; --text: #1a1d23; --muted: #6b7280;
   --border: #e2e5ea; --accent: #4f6df5; --accent-soft: #eef1fe;
-  --ok: #16a34a; --err: #dc2626; --shadow: 0 1px 3px rgba(0,0,0,.08);
+  /* Status/accent text colors meet WCAG AA (>= 4.5:1) on their backgrounds:
+     #15803d is 5.0:1 on white, #3d54d9 is 5.4:1 on the chip background. */
+  --ok: #15803d; --err: #dc2626; --accent-text: #3d54d9;
+  --shadow: 0 1px 3px rgba(0,0,0,.08);
 }
 html[data-theme="dark"] {
   --bg: #101216; --surface: #1a1d23; --text: #e6e8ec; --muted: #9aa1ad;
   --border: #2c3038; --accent: #7d93ff; --accent-soft: #232842;
-  --ok: #4ade80; --err: #f87171; --shadow: 0 1px 3px rgba(0,0,0,.4);
+  --ok: #4ade80; --err: #f87171; --accent-text: #7d93ff;
+  --shadow: 0 1px 3px rgba(0,0,0,.4);
 }
 * { box-sizing: border-box; }
 body {
@@ -52,7 +56,7 @@ textarea {
 .privacy::before { content: "●"; }
 .counts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .counts .chip {
-  background: var(--accent-soft); color: var(--accent); border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent-text); border-radius: 999px;
   padding: 3px 12px; font-size: 13px; font-weight: 600;
 }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -97,11 +101,12 @@ textarea {
           </select>
         </label>
         <button id="redactBtn">Redact</button>
+        <button class="ghost" id="resetBtn" aria-label="Clear input and result">Reset</button>
       </div>
     </div>
     <textarea id="inputText" placeholder="Paste text with emails, IPs, keys, cards…"></textarea>
     <div class="counts" id="counts"></div>
-    <div class="msg" id="inputMsg"></div>
+    <div class="msg" id="inputMsg" role="status" aria-live="polite"></div>
   </div>
 
   <div class="card">
@@ -110,7 +115,7 @@ textarea {
       <button class="ghost" id="copyBtn">Copy</button>
     </div>
     <textarea id="outputText" readonly></textarea>
-    <div class="msg" id="outputMsg"></div>
+    <div class="msg" id="outputMsg" role="status" aria-live="polite"></div>
   </div>
 
   <div class="card patterns">
@@ -122,7 +127,7 @@ textarea {
       <button id="addPatternBtn">Add</button>
     </div>
     <ul id="patternList"></ul>
-    <div class="msg" id="patternMsg"></div>
+    <div class="msg" id="patternMsg" role="status" aria-live="polite"></div>
   </div>
 </div>
 
@@ -292,6 +297,23 @@ function redact(text, options) {
   return { text: out, counts: counts, findings: findings };
 }
 
+/**
+ * Decide how a Copy action should run in the current environment.
+ * Secure contexts (https/localhost) expose the async clipboard API; plain
+ * http pages do not, so the legacy execCommand path applies; with neither,
+ * copying is impossible and the UI must say so explicitly.
+ * Returns 'async-clipboard' | 'exec-command' | 'unavailable'.
+ */
+function copyPlan(nav, doc) {
+  if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+    return 'async-clipboard';
+  }
+  if (doc && typeof doc.execCommand === 'function') {
+    return 'exec-command';
+  }
+  return 'unavailable';
+}
+
 
 
 /* ===== i18n ===== */
@@ -303,6 +325,7 @@ const I18N = {
     input: 'Input', output: 'Output',
     maskMode: 'Masking:', partial: 'Partial (last 4)',
     redact: 'Redact', copy: 'Copy',
+    reset: 'Reset', resetDone: 'Input and result cleared.', resetAria: 'Clear input and result',
     inputPlaceholder: 'Paste text with emails, IPs, keys, cards…',
     patterns: 'Custom patterns',
     patternsHint: 'Add your own regex — its matches are masked under the pattern name.',
@@ -313,6 +336,7 @@ const I18N = {
     nothing: 'Nothing sensitive detected — but the detectors are heuristic, review the text yourself.',
     empty: 'Nothing to redact yet.',
     copied: 'Copied to clipboard.',
+    copyFailed: 'Could not copy — select the text and copy it manually.',
     patternAdded: (n) => 'Pattern "' + n + '" added.',
     patternBadRegex: 'Invalid regex',
     patternBadName: 'Name is required',
@@ -327,6 +351,7 @@ const I18N = {
     input: 'Ввод', output: 'Результат',
     maskMode: 'Маскирование:', partial: 'Частичное (последние 4)',
     redact: 'Замаскировать', copy: 'Копировать',
+    reset: 'Сбросить', resetDone: 'Ввод и результат очищены.', resetAria: 'Очистить ввод и результат',
     inputPlaceholder: 'Вставьте текст с email, IP, ключами, картами…',
     patterns: 'Свои паттерны',
     patternsHint: 'Добавьте свой regex — совпадения маскируются под именем паттерна.',
@@ -337,6 +362,7 @@ const I18N = {
     nothing: 'Чувствительное не обнаружено — но детекторы эвристические, проверьте текст сами.',
     empty: 'Пока нечего маскировать.',
     copied: 'Скопировано в буфер обмена.',
+    copyFailed: 'Не удалось скопировать — выделите текст и скопируйте вручную.',
     patternAdded: (n) => 'Паттерн "' + n + '" добавлен.',
     patternBadRegex: 'Некорректный regex',
     patternBadName: 'Укажите имя',
@@ -366,6 +392,8 @@ function applyLang() {
   $('partialOption').textContent = t('partial');
   $('redactBtn').textContent = t('redact');
   $('copyBtn').textContent = t('copy');
+  $('resetBtn').textContent = t('reset');
+  $('resetBtn').setAttribute('aria-label', t('resetAria'));
   $('inputText').placeholder = t('inputPlaceholder');
   $('patternsLabel').textContent = t('patterns');
   $('patternsHint').textContent = t('patternsHint');
@@ -506,15 +534,54 @@ inputText.addEventListener('input', () => {
 $('maskMode').addEventListener('change', redactNow);
 
 /* ===== copy ===== */
-$('copyBtn').addEventListener('click', () => {
-  if (!outputText.value) return;
-  navigator.clipboard.writeText(outputText.value).then(() => {
+// Copy path picked per environment (copyPlan is pure and unit-tested):
+// async clipboard on secure contexts, execCommand on plain http, and an
+// explicit failure message when neither works.
+function copyViaExecCommand() {
+  outputText.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  if (ok) {
     $('outputMsg').textContent = t('copied');
     $('outputMsg').className = 'msg ok';
-  }, () => {
-    outputText.select();
-    document.execCommand('copy');
-  });
+  }
+  return ok;
+}
+
+$('copyBtn').addEventListener('click', async () => {
+  if (!outputText.value) return;
+  const fail = () => {
+    $('outputMsg').textContent = t('copyFailed');
+    $('outputMsg').className = 'msg err';
+  };
+  const plan = copyPlan(window.navigator, document);
+  if (plan === 'async-clipboard') {
+    try {
+      await navigator.clipboard.writeText(outputText.value);
+      $('outputMsg').textContent = t('copied');
+      $('outputMsg').className = 'msg ok';
+    } catch {
+      if (!copyViaExecCommand()) fail();
+    }
+  } else if (plan === 'exec-command') {
+    if (!copyViaExecCommand()) fail();
+  } else {
+    fail();
+  }
+});
+
+/* ===== reset ===== */
+$('resetBtn').addEventListener('click', () => {
+  inputText.value = '';
+  outputText.value = '';
+  $('counts').dataset.counts = '{}';
+  renderCounts();
+  $('outputMsg').textContent = '';
+  $('outputMsg').className = 'msg';
+  const msg = $('inputMsg');
+  msg.textContent = t('resetDone');
+  msg.className = 'msg ok'; // confirm the reset, announced via the live region
+  inputText.focus();
 });
 
 /* ===== disclaimer ===== */

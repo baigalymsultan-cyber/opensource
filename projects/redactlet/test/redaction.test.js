@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue
+  DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan
 } from '../redaction.js';
 
 // ---------- luhnCheck ----------
@@ -238,4 +238,36 @@ test('repeated redact calls are stable (no regex lastIndex leakage)', () => {
 
 test('DETECTOR_TYPES lists the five builtins', () => {
   assert.deepStrictEqual(DETECTOR_TYPES, ['card', 'uuid', 'email', 'ipv4', 'apikey']);
+});
+
+// ---------- copyPlan: which clipboard path the environment gets ----------
+
+test('copyPlan picks the async clipboard API on secure contexts', () => {
+  const nav = { clipboard: { writeText: async () => {} } };
+  assert.strictEqual(copyPlan(nav, {}), 'async-clipboard');
+});
+
+test('copyPlan falls back to execCommand when the clipboard API is missing (http)', () => {
+  assert.strictEqual(copyPlan({}, { execCommand: () => true }), 'exec-command');
+  assert.strictEqual(copyPlan(null, { execCommand: () => true }), 'exec-command');
+  // clipboard present but writeText missing (older http browsers): still fallback
+  assert.strictEqual(copyPlan({ clipboard: {} }, { execCommand: () => true }), 'exec-command');
+});
+
+test('copyPlan reports an explicit dead end when nothing can copy', () => {
+  assert.strictEqual(copyPlan({}, {}), 'unavailable');
+  assert.strictEqual(copyPlan(null, null), 'unavailable');
+});
+
+// ---------- reset: the engine stays stateless across a reset cycle ----------
+
+test('redact after a reset cycle reproduces the original result from scratch', () => {
+  const input = 'a@b.io and 4111 1111 1111 1111 and sk-abcdefghijklmnopqrstu';
+  const first = redact(input, { mode: 'placeholder' });
+  // Reset wipes the UI state; the next redact call starts from nothing.
+  const second = redact(input, { mode: 'placeholder' });
+  assert.strictEqual(second.text, first.text);
+  assert.deepStrictEqual(second.counts, first.counts);
+  assert.deepStrictEqual(second.findings.map(f => [f.type, f.start, f.end]),
+    first.findings.map(f => [f.type, f.start, f.end]));
 });
