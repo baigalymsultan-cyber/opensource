@@ -12,6 +12,8 @@ const CHUNK_SIZE = 64 * 1024;
 // Stop pushing when the buffered amount crosses this; resume on the low event.
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 512 * 1024;
+// Abort the transfer after this long without receiver progress (ACK watchdog).
+const STALL_TIMEOUT_MS = 30_000;
 
 export class SenderSession {
   /**
@@ -20,13 +22,16 @@ export class SenderSession {
    * @param file {File|Blob}
    * @param onprogress {Function} (sentChunks, totalChunks)
    * @param password {string} optional
+   * @param stallTimeoutMs {number} abort when no receiver progress for this long
    */
-  constructor(transport, file, { onprogress = () => {}, password = null, chunkSize = CHUNK_SIZE } = {}) {
+  constructor(transport, file, { onprogress = () => {}, password = null, chunkSize = CHUNK_SIZE, stallTimeoutMs = STALL_TIMEOUT_MS } = {}) {
     this.transport = transport;
     this.file = file;
     this.onprogress = onprogress;
     this.password = password;
     this.chunkSize = chunkSize;
+    this.stallTimeoutMs = stallTimeoutMs;
+    this.stallTimer = null;
     this.acked = 0; // highest contiguously acked chunk
     this.key = null;
     this.salt = null;
@@ -59,6 +64,7 @@ export class SenderSession {
     return new Promise((resolve, reject) => {
       this.resolve = resolve;
       this.reject = reject;
+      this.armStallWatchdog();
       this.pump();
     });
   }
@@ -73,6 +79,7 @@ export class SenderSession {
       if (this.stopped) return;
     }
     if (this.acked >= this.total) {
+      this.clearStallWatchdog();
       this.transport.send(JSON.stringify({ t: MSG.DONE }));
       this.resolve?.();
       this.resolve = null;
@@ -103,6 +110,7 @@ export class SenderSession {
       if (Number.isInteger(msg.i) && msg.i >= this.acked && msg.i < this.total) {
         this.acked = msg.i + 1;
         this.onprogress(this.acked, this.total);
+        this.armStallWatchdog(); // progress: re-arm the watchdog
         if (this.ackWaiter) {
           const w = this.ackWaiter;
           this.ackWaiter = null;
@@ -126,8 +134,32 @@ export class SenderSession {
     }
   }
 
+  /** Abort after stallTimeoutMs without an ACK: a silent receiver (closed
+   *  tab, dead network) would otherwise hang the sender forever. Closes the
+   *  channel so both sides release the connection. */
+  armStallWatchdog() {
+    this.clearStallWatchdog();
+    this.stallTimer = setTimeout(() => {
+      const err = new Error(`transfer stalled: no receiver progress for ${this.stallTimeoutMs} ms`);
+      err.code = 'stalled';
+      this.stop();
+      try {
+        this.transport.close?.();
+      } catch { /* already closed */ }
+      this.reject?.(err);
+      this.resolve = null;
+      this.reject = null;
+    }, this.stallTimeoutMs);
+  }
+
+  clearStallWatchdog() {
+    clearTimeout(this.stallTimer);
+    this.stallTimer = null;
+  }
+
   stop() {
     this.stopped = true;
+    this.clearStallWatchdog();
     if (this.ackWaiter) {
       const w = this.ackWaiter;
       this.ackWaiter = null;

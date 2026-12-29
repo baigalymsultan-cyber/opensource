@@ -132,9 +132,9 @@ async function createLink() {
 }
 
 /** Adapt a PeerJS DataConnection (EventEmitter 'data') to the DataChannel
- *  surface wireChannel expects: .send() and an .onmessage property. */
+ *  surface wireChannel expects: .send(), an .onmessage property and .close(). */
 function adaptConn(conn) {
-  const ch = { send: (data) => conn.send(data) };
+  const ch = { send: (data) => conn.send(data), close: () => conn.close() };
   conn.on('data', (data) => ch.onmessage?.({ data }));
   return ch;
 }

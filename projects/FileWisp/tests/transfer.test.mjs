@@ -153,3 +153,19 @@ test('manifest sent before chunks (receiver rejects chunk before manifest)', asy
     /chunk before manifest/,
   );
 });
+
+test('ACK watchdog aborts with a stalled error and closes the channel when the receiver goes silent', async () => {
+  const { A } = mockPair();
+  const file = fakeFile(new Uint8Array(CHUNK).fill(1), 'stall.bin');
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK, stallTimeoutMs: 50 });
+  let closed = false;
+  A.channel.close = () => { closed = true; };
+  A.channel.onmessage = null; // receiver never answers -> no ACK ever arrives
+  await assert.rejects(sender.run(), (err) => {
+    assert.equal(err.code, 'stalled');
+    assert.match(err.message, /stalled/);
+    return true;
+  });
+  assert.equal(closed, true, 'transport closed on stall');
+  assert.equal(sender.stopped, true);
+});
