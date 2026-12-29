@@ -103,13 +103,13 @@ Arrays of objects are expanded into indexed keys: `{"items": [{"id": 1}]}` → c
 
 The YAML parser is a **compact, hand-written subset**, not a full YAML 1.2 implementation. It supports:
 
-- nested mappings and sequences via indentation (2-space style)
+- nested mappings and sequences via indentation (2-space style, or a sequence at the key's own indent: `key:` followed by `- item` lines at the same indent)
 - scalars: plain strings, numbers, `true` / `false` / `null` / `~`
 - single- and double-quoted strings (with `''` and `\"` escapes)
 - inline flow collections: `[a, b]`, `{k: v}`
-- line comments
+- line comments (`#` to end of line) are stripped before parsing, but only outside quotes — a `#` inside a quoted value is data
 
-**Not supported:** block scalars (`|`, `>`), anchors/aliases (`&`, `*`), multi-document streams (`---`), tags, merge keys, tab indentation (rejected with an error), keys containing colons, flow collections spanning multiple lines. Comments (`#` to end of line) are stripped before parsing. If you need full YAML, convert with a complete parser first, then feed JSON here.
+**Not supported:** block scalars (`|`, `>`), anchors/aliases (`&`, `*`), multi-document streams (`---`), tags, merge keys, tab indentation (rejected with an error), keys containing colons, flow collections spanning multiple lines. Comments are stripped quote-aware, so `#` inside `'single'` or `"double"` values is kept. If you need full YAML, convert with a complete parser first, then feed JSON here.
 
 ## CSV / TSV details
 

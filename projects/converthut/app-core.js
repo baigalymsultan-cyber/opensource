@@ -144,14 +144,36 @@
   /*
    * Minimal YAML subset parser. Supports:
    *  - nested mappings and sequences via 2-space indentation
+   *  - sequences indented under the key or at the key's own indent (zero-indent style)
    *  - scalars: strings (unquoted, 'single', "double"), numbers, true/false/null
    *  - inline flow: [a, b], {k: v}
-   *  - block scalars are NOT supported; anchors, multi-doc, comments after values, tabs in indentation are NOT supported.
+   *  - line comments (stripped only outside quotes; '#' inside quoted values is data)
+   *  - block scalars are NOT supported; anchors, multi-doc, tabs in indentation are NOT supported.
    */
+
+  // Strips a '#' comment only outside quotes: '#' inside '...' or "..." is data,
+  // and a '#' starting a comment must begin the line or follow whitespace.
+  function stripYAMLComment(raw) {
+    var out = '';
+    var quote = null;
+    for (var i = 0; i < raw.length; i++) {
+      var c = raw[i];
+      if (quote) {
+        out += c;
+        if (quote === '"' && c === '\\') { out += raw[i + 1] || ''; i++; }
+        else if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") { quote = c; out += c; continue; }
+      if (c === '#' && (i === 0 || raw[i - 1] === ' ' || raw[i - 1] === '\t')) break;
+      out += c;
+    }
+    return out;
+  }
   function parseYAML(text) {
     var lines = [];
     text.split(/\r?\n/).forEach(function (raw) {
-      var noComment = raw.replace(/(^|\s)#.*$/, '');
+      var noComment = stripYAMLComment(raw);
       if (noComment.trim() === '') return;
       if (/^\t/.test(noComment)) throw new Error('YAML: tabs are not allowed in indentation');
       lines.push({ indent: noComment.match(/^ */)[0].length, text: noComment.trim() });
@@ -228,7 +250,13 @@
         var value = m[4];
         pos.i++;
         if (value === undefined || value === '') {
-          obj[key] = parseBlock(indent + 1);
+          var next = lines[pos.i];
+          // Zero-indent style: a sequence may sit at the key's own indent.
+          if (next && next.indent === indent && next.text[0] === '-') {
+            obj[key] = parseSequence(indent);
+          } else {
+            obj[key] = parseBlock(indent + 1);
+          }
         } else {
           obj[key] = parseScalar(value);
         }

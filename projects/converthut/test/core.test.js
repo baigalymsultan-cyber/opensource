@@ -73,6 +73,19 @@ test('parseYAML rejects tab indentation', () => {
   assert.throws(() => AppCore.parseYAML('a:\n\tb: 1'), /tabs/);
 });
 
+test('parseYAML keeps # inside quoted values, strips real comments', () => {
+  assert.deepStrictEqual(AppCore.parseYAML('a: "hash # inside"'), { a: 'hash # inside' });
+  assert.deepStrictEqual(AppCore.parseYAML("note: 'cost #5'"), { note: 'cost #5' });
+  assert.deepStrictEqual(AppCore.parseYAML('a: 1 # note'), { a: 1 });
+  assert.deepStrictEqual(AppCore.parseYAML('# top\nkey: val # tail'), { key: 'val' });
+  assert.deepStrictEqual(AppCore.parseYAML('esc: "quote \\" then # not comment"'), { esc: 'quote " then # not comment' });
+});
+
+test('parseYAML supports zero-indent sequences under a key', () => {
+  assert.deepStrictEqual(AppCore.parseYAML('attendees:\n- Ada\n- Alan'), { attendees: ['Ada', 'Alan'] });
+  assert.deepStrictEqual(AppCore.parseYAML('attendees:\n- Ada\n- Alan\ncount: 2'), { attendees: ['Ada', 'Alan'], count: 2 });
+});
+
 test('flattenRow flattens nested objects with dot notation', () => {
   assert.deepStrictEqual(AppCore.flattenRow({ a: { b: { c: 1 } } }, '', {}), { 'a.b.c': 1 });
 });
