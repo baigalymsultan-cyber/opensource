@@ -9,15 +9,16 @@
 ## Возможности
 
 - Поиск секретов в содержимом файлов: AWS-ключи `AKIA`, приватные блоки RSA/EC/OpenSSH, токены GitHub (`ghp_`) и Slack (`xoxb`/`xoxp`), типовые присваивания `API_KEY`/`SECRET`, `.env`-файлы с реальными значениями (`.env.example` разрешён).
-- Гигиена репозитория: отсутствие LICENSE или не-MIT лицензия, отсутствие README или секций Install/Usage, отсутствие CI в `.github/workflows`, отсутствие `.gitignore` при наличии `node_modules`/`.env`.
+- Гигиена репозитория: отсутствие LICENSE или не-MIT лицензия, отсутствие README или секций Install/Usage, отсутствие CI в `.github/workflows`, отсутствие `.gitignore` при наличии `node_modules`/`.env`, а также `.env`-файлы, которые не игнорирует существующий `.gitignore`.
 - Отчётность: счётчик TODO/FIXME/HACK, файлы-кандидаты на удаление (`*.log`, `*.tmp`, `*.bak`, `.DS_Store`), файлы больше 1 МБ, персональные email и абсолютные домашние пути в исходниках.
 
 ## Установка
 
-Без зависимостей и без установки. Требуется Node >= 18.
+Без зависимостей и без установки. Требуется Node >= 18. Инструмент живёт в монорепозитории [`baigalymsultan-cyber/opensource`](https://github.com/baigalymsultan-cyber/opensource), в каталоге `skills/prepubcheck/`:
 
 ```bash
-git clone https://github.com/baigalymsultan-cyber/prepubcheck.git
+git clone https://github.com/baigalymsultan-cyber/opensource.git
+cd opensource/skills/prepubcheck
 ```
 
 ## Использование
@@ -26,6 +27,8 @@ git clone https://github.com/baigalymsultan-cyber/prepubcheck.git
 node scripts/audit.mjs --path /путь/к/репозиторию          # человекочитаемая таблица
 node scripts/audit.mjs --path /путь/к/репозиторию --json   # JSON-вывод
 ```
+
+Флаги (сверены с `scripts/audit.mjs`): `--path <dir>` — целевой каталог (по умолчанию текущий); `--json` — вывести `{ path, findings }` в JSON вместо таблицы. Других флагов нет. `npm run audit` запускает CLI без аргументов.
 
 Коды выхода: `0` — нет блокеров; `1` — есть хотя бы один блокер; `2` — неверный путь.
 

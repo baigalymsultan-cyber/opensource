@@ -9,15 +9,16 @@ Publishing a repo publicly is a one-way door for anything already committed: an 
 ## Features
 
 - Secret detection in file contents: AWS `AKIA` keys, private RSA/EC/OpenSSH key blocks, GitHub (`ghp_`) and Slack (`xoxb`/`xoxp`) tokens, generic `API_KEY`/`SECRET` assignments, `.env` files with real values (`.env.example` is allowed).
-- Repository hygiene: missing LICENSE or non-MIT license, missing README or README without Install/Usage sections, missing CI under `.github/workflows`, missing `.gitignore` when `node_modules`/`.env` present.
+- Repository hygiene: missing LICENSE or non-MIT license, missing README or README without Install/Usage sections, missing CI under `.github/workflows`, missing `.gitignore` when `node_modules`/`.env` present, and `.env` files not ignored by an existing `.gitignore`.
 - Reporting: TODO/FIXME/HACK counter, junk-file candidates (`*.log`, `*.tmp`, `*.bak`, `.DS_Store`), files larger than 1 MB, personal emails and absolute home paths in sources.
 
 ## Install
 
-No dependencies, no install step. Requires Node >= 18.
+No dependencies, no install step. Requires Node >= 18. The tool lives in the [`baigalymsultan-cyber/opensource`](https://github.com/baigalymsultan-cyber/opensource) monorepo under `skills/prepubcheck/`:
 
 ```bash
-git clone https://github.com/baigalymsultan-cyber/prepubcheck.git
+git clone https://github.com/baigalymsultan-cyber/opensource.git
+cd opensource/skills/prepubcheck
 ```
 
 ## Usage
@@ -26,6 +27,8 @@ git clone https://github.com/baigalymsultan-cyber/prepubcheck.git
 node scripts/audit.mjs --path /path/to/repo          # human-readable table
 node scripts/audit.mjs --path /path/to/repo --json   # machine-readable JSON
 ```
+
+Flags (verified against `scripts/audit.mjs`): `--path <dir>` — target directory (defaults to the current directory); `--json` — emit `{ path, findings }` as JSON instead of a table. There are no other flags. `npm run audit` runs the CLI without arguments.
 
 Exit codes: `0` — no blockers; `1` — at least one blocker; `2` — bad path.
 
