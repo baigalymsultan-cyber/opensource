@@ -4,7 +4,7 @@
 //   warning — suspicious but not fatal
 //   info    — visibility only, never fails the run
 
-import { sameSpdxId, spdxExpressionIds } from './normalize.js';
+import { sameSpdxId, spdxExpressionIds, canonicalSpdxId } from './normalize.js';
 
 /**
  * @typedef {'error'|'warning'|'info'} Severity
@@ -26,7 +26,7 @@ import { sameSpdxId, spdxExpressionIds } from './normalize.js';
 function declaredMatches(declared, detected) {
   const members = spdxExpressionIds(declared);
   if (members.length === 0) return sameSpdxId(declared, detected);
-  return members.some((id) => sameSpdxId(id, detected));
+  return members.some((id) => sameSpdxId(canonicalSpdxId(id), detected));
 }
 
 /**

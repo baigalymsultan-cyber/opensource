@@ -49,6 +49,37 @@ export function sameSpdxId(a, b) {
 const SPDX_ID_RE = /[A-Za-z0-9][A-Za-z0-9._+*-]*/g;
 
 /**
+ * Deprecated SPDX forms that licgrep fingerprints under the base id:
+ * "GPL-2.0-only" and "GPL-2.0-or-later" are the same license text as
+ * GPL-2.0 with an explicit version-choice clause, so both map to GPL-2.0.
+ * @type {Record<string, string>}
+ */
+export const DEPRECATED_SPDX_ALIASES = {
+  'gpl-2.0-only': 'GPL-2.0',
+  'gpl-2.0-or-later': 'GPL-2.0',
+  'gpl-3.0-only': 'GPL-3.0',
+  'gpl-3.0-or-later': 'GPL-3.0',
+  'lgpl-2.1-only': 'LGPL-2.1',
+  'lgpl-2.1-or-later': 'LGPL-2.1',
+  'lgpl-3.0-only': 'LGPL-3.0',
+  'lgpl-3.0-or-later': 'LGPL-3.0',
+  'agpl-3.0-only': 'AGPL-3.0',
+  'agpl-3.0-or-later': 'AGPL-3.0',
+};
+
+/**
+ * Canonicalize a declared SPDX id for comparison: resolves deprecated
+ * "-only"/"-or-later" forms to the fingerprinted base id. Unknown ids and
+ * already-canonical ids pass through unchanged.
+ * @param {string} id
+ * @returns {string}
+ */
+export function canonicalSpdxId(id) {
+  if (typeof id !== 'string') return id;
+  return DEPRECATED_SPDX_ALIASES[id.trim().toLowerCase()] ?? id.trim();
+}
+
+/**
  * Extract the member ids of a minimal SPDX expression: "MIT OR Apache-2.0",
  * "(MIT OR Apache-2.0)". Splits on OR (case-insensitive) and returns every
  * id it contains, in order. A plain id returns as a single-element list.
