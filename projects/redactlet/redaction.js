@@ -180,4 +180,13 @@ function copyPlan(nav, doc) {
   return 'unavailable';
 }
 
-export { DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan };
+/**
+ * The state the Reset button returns the UI to: cleared input and output,
+ * empty detector counts. Pure so the wipe itself is unit-testable — the
+ * click handler only applies this to the DOM and sets the confirmation.
+ */
+function resetState() {
+  return { input: '', output: '', counts: {} };
+}
+
+export { DETECTOR_TYPES, luhnCheck, compileCustomPattern, detect, redact, maskValue, copyPlan, resetState };

@@ -30,6 +30,17 @@ export function incomingConnectionDecision(sessionState) {
   return sessionState === SESSION_STATE.ACTIVE ? 'reject' : 'accept';
 }
 
+/** Which sender status survives the channel's `close` event. A deliberate
+ *  cancel (and a completed transfer) are terminal: closing the transport
+ *  always fires `close`, and that event must not rewrite the status into an
+ *  error. Any other status means the receiver vanished — show the generic
+ *  session-over message. */
+export function statusAfterChannelClose(currentKey) {
+  return currentKey === 'transferCancelled' || currentKey === 'transferComplete'
+    ? currentKey
+    : 'linkExpired';
+}
+
 export class SenderSession {
   /**
    * @param transport {RTCDataChannel-like} must support send(), bufferedAmount,
@@ -223,8 +234,14 @@ export class SenderSession {
   /** Sender-initiated abort: the user pressed Cancel mid-transfer. Same
    *  machinery as fail() (state machine → FAILED, channel closed so the
    *  receiver notices instead of stalling), but a distinct error code so
-   *  the UI can show "cancelled" rather than a failure. */
+   *  the UI can show "cancelled" rather than a failure. The receiver is
+   *  told why the channel is dying while it can still hear it, so it can
+   *  distinguish a deliberate cancel from a silent sender crash. */
   cancel() {
+    if (this.state !== SESSION_STATE.ACTIVE) return false;
+    try {
+      this.transport.send(JSON.stringify({ t: MSG.CANCELLED }));
+    } catch { /* channel already dead: the close event informs the receiver */ }
     return this.fail('cancelled', 'transfer cancelled by sender');
   }
 }
@@ -237,13 +254,16 @@ export class ReceiverSession {
    * @param getPassword {Function} optional — async, called when the sender's
    *   SALT arrives and no password is set; resolves with the entered password
    * @param oncomplete {Function} optional — called when the transfer completes
+   * @param oncancelled {Function} optional — called when the sender aborts
    */
-  constructor(transport, { onprogress = () => {}, password = null, getPassword = null, oncomplete = () => {} } = {}) {
+  constructor(transport, { onprogress = () => {}, password = null, getPassword = null, oncomplete = () => {}, oncancelled = () => {} } = {}) {
     this.transport = transport;
     this.onprogress = onprogress;
     this.password = password;
     this.getPassword = getPassword;
     this.oncomplete = oncomplete;
+    this.oncancelled = oncancelled;
+    this.cancelled = false; // sender sent a CANCELLED control message
     this.key = null;
     this.assembler = null;
     this.complete = false;
@@ -270,6 +290,10 @@ export class ReceiverSession {
     } else if (msg.t === MSG.DONE) {
       this.complete = this.assembler !== null && this.assembler.isComplete();
       if (this.complete) this.oncomplete();
+    } else if (msg.t === MSG.CANCELLED) {
+      // Sender aborted deliberately: distinguish this from a silent crash.
+      this.cancelled = true;
+      this.oncancelled();
     }
   }
 

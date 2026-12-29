@@ -2,7 +2,7 @@
 // PeerJS and the QR generator are loaded globally by index.html.
 
 import { detectLang, t } from '../lib/i18n.js';
-import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, SESSION_STATE } from '../lib/transfer.js';
+import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, statusAfterChannelClose, SESSION_STATE } from '../lib/transfer.js';
 import { parseIceConfig, iceParamFromSearch } from '../lib/ice.js';
 
 const PEERJS_CDN_OK = typeof Peer !== 'undefined';
@@ -10,6 +10,7 @@ const state = {
   lang: localStorage.getItem('filewisp-lang') || detectLang(),
   file: null,
   session: null,
+  senderStatus: null, // key of the status currently shown in #status
 };
 
 const $ = (id) => document.getElementById(id);
@@ -79,6 +80,7 @@ function setStatus(key, kind = '', prefix = '') {
   const el = $(`${prefix}status`);
   el.textContent = t(state.lang, key);
   el.className = `status ${kind}`;
+  if (prefix === '') state.senderStatus = key; // close-handler consults this
 }
 
 function setProgress(done, total, prefix = '') {
@@ -194,7 +196,11 @@ async function createLink() {
       if (state.session?.state === SESSION_STATE.ACTIVE) {
         state.session.fail('connection-lost', 'receiver connection lost');
       }
-      if (!$('status').classList.contains('ok')) setStatus('linkExpired', 'error');
+      // A deliberate cancel (and a completed transfer) is terminal: the
+      // close event that transport.close() fires right after must not
+      // rewrite the status the user was just shown.
+      const next = statusAfterChannelClose(state.senderStatus);
+      if (next !== state.senderStatus) setStatus(next, 'error');
     });
   });
   peer.on('error', (err) => {
@@ -241,6 +247,11 @@ async function receiveFlow() {
       $('recv-password-row').classList.add('hidden');
       $('download').focus(); // keyboard users land straight on Save file
     },
+    oncancelled: () => {
+      stopReceiverWatch();
+      // The sender aborted on purpose: a notice, not an error.
+      setStatus('senderCancelled', '', 'recv-');
+    },
   });
   window.__filewispReceiver = receiver; // for debugging
   let stopReceiverWatch = () => {}; // set once the connection opens
@@ -252,6 +263,13 @@ async function receiveFlow() {
       conn.binaryType = 'arraybuffer';
       stopReceiverWatch = watchConnection(peer);
       wireChannel(adaptConn(conn), receiver);
+    });
+    conn.on('close', () => {
+      stopReceiverWatch();
+      // The channel died before completion: a cancelled transfer already
+      // showed its own status; a silent drop must not freeze on "Receiving…".
+      if (receiver.complete || receiver.cancelled) return;
+      setStatus('senderDisconnected', 'error', 'recv-');
     });
   });
   peer.on('error', (err) => {

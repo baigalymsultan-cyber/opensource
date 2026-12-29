@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, SESSION_STATE } from '../lib/transfer.js';
+import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, statusAfterChannelClose, SESSION_STATE } from '../lib/transfer.js';
 
 const CHUNK = 16;
 
@@ -324,4 +324,49 @@ test('cancel() before completion never marks the receiver complete', async () =>
   await new Promise((r) => setTimeout(r, 20)); // let queued messages drain
   assert.equal(receiver.complete, false, 'receiver never marks a cancelled transfer complete');
   assert.equal(receiver.getFile(), null);
+});
+
+// ---------- statusAfterChannelClose: the terminal-cancel guard ----------
+
+// Blocker regression: closing the transport always fires a channel 'close'
+// event — including right after a deliberate cancel. That event must not
+// rewrite the just-shown "Transfer cancelled" into an error.
+test('a cancelled status survives the close event that cancel itself triggers', () => {
+  assert.equal(statusAfterChannelClose('transferCancelled'), 'transferCancelled');
+  assert.equal(statusAfterChannelClose('transferComplete'), 'transferComplete');
+});
+
+test('a close without cancel still shows the session-over error as before', () => {
+  assert.equal(statusAfterChannelClose('receiverConnected'), 'linkExpired');
+  assert.equal(statusAfterChannelClose('waitingReceiver'), 'linkExpired');
+  assert.equal(statusAfterChannelClose(null), 'linkExpired');
+});
+
+// ---------- receiver learns about a deliberate cancel ----------
+
+test('cancel() announces the abort to the receiver before closing the channel', async () => {
+  const { A, B } = mockPair();
+  const sender = new SenderSession(A.channel, fakeFile(new Uint8Array(CHUNK * 2), 'announce.bin'),
+    { chunkSize: CHUNK, stallTimeoutMs: 30_000 });
+  let cancelledEvents = 0;
+  const receiver = new ReceiverSession(B.channel, { oncancelled: () => { cancelledEvents++; } });
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  // Swallow ACKs so the transfer stays deterministically mid-flight.
+  B.channel.send = () => {};
+  const runP = sender.run();
+  await new Promise((r) => setTimeout(r, 10));
+  sender.cancel();
+  await assert.rejects(runP, (e) => e.code === 'cancelled');
+  await new Promise((r) => setTimeout(r, 20)); // let the queued message drain
+  assert.equal(receiver.cancelled, true, 'receiver saw the cancelled control message');
+  assert.equal(cancelledEvents, 1, 'oncancelled fired exactly once');
+  assert.equal(receiver.complete, false, 'a cancelled transfer is never complete');
+});
+
+test('receiver marks cancelled on a direct CANCELLED control message', async () => {
+  const receiver = new ReceiverSession(mockPair().B.channel, {});
+  assert.equal(receiver.cancelled, false);
+  await receiver.handleControl(JSON.stringify({ t: 'cancelled' }));
+  assert.equal(receiver.cancelled, true);
 });

@@ -173,6 +173,22 @@
     }
     return out;
   }
+  /** True when the whole line is one quoted scalar ("5", 'a: b'): the closing
+   *  quote is the last character. Doubled '' inside single quotes and \ inside
+   *  double quotes are skipped so embedded quotes do not end the scan early. */
+  function wholeLineQuoted(s) {
+    var q = s[0];
+    if (q !== '"' && q !== "'") return false;
+    for (var i = 1; i < s.length; i++) {
+      if (q === '"' && s[i] === '\\') { i++; continue; }
+      if (s[i] === q) {
+        if (q === "'" && s[i + 1] === "'") { i++; continue; }
+        return i === s.length - 1;
+      }
+    }
+    return false;
+  }
+
   function parseYAML(text) {
     var lines = [];
     text.split(/\r?\n/).forEach(function (raw) {
@@ -250,6 +266,12 @@
         var m = line.text.match(/^("([^"]*)"|'([^']*)'|[^:]+):(?:\s+(.*))?$/);
         if (!m) throw new Error('YAML: cannot parse mapping line: ' + line.text);
         var key = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[1]);
+        // A key the quoted alternative could not match (it contains '' or a
+        // leading quote) lands here as a raw quoted string: unwrap it the
+        // same way parseScalar does, so the roundtrip keeps the original key.
+        if (key.length > 1 && key[0] === "'" && key[key.length - 1] === "'") {
+          key = key.slice(1, -1).replace(/''/g, "'");
+        }
         var value = m[4];
         pos.i++;
         if (value === undefined || value === '') {
@@ -291,6 +313,14 @@
       return arr;
     }
 
+    // Root-level scalar: the serializer emits one for scalar inputs, and a
+    // bare (or fully quoted) single line is valid YAML — read it back as a
+    // scalar instead of failing on mapping rules.
+    if (lines.length === 1 && lines[0].text[0] !== '-' &&
+        (lines[0].text.indexOf(':') === -1 || wholeLineQuoted(lines[0].text))) {
+      return parseScalar(lines[0].text);
+    }
+
     var result = parseBlock(0);
     if (pos.i < lines.length) throw new Error('YAML: could not parse line: "' + lines[pos.i].text + '"');
     return result;
@@ -327,6 +357,13 @@
     if (Array.isArray(data)) {
       data.forEach(function (item) {
         if (item !== null && typeof item === 'object') {
+          // An empty collection must land inline after the dash: a bare "-"
+          // parses back as null, silently corrupting the roundtrip.
+          var isEmpty = Array.isArray(item) ? item.length === 0 : Object.keys(item).length === 0;
+          if (isEmpty) {
+            out.push(pad + '- ' + (Array.isArray(item) ? '[]' : '{}'));
+            return;
+          }
           // Render nested collections starting on the dash line ("- key: v").
           var probe = [];
           serializeYAMLValue(item, indent + 2, probe);
@@ -335,7 +372,7 @@
           if (first.indexOf(':') !== -1 && !/^['"]/.test(first)) {
             out.push(pad + '- ' + first.slice(indent + 2));
           } else {
-            out.push(pad + '-'); // sequence of sequences / scalar-less forms
+            out.push(pad + '-'); // nested sequences stay in block style
           }
           for (var r = 0; r < rest.length; r++) out.push(rest[r]);
         } else {

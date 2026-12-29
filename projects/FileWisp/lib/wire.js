@@ -5,6 +5,7 @@
 //   { t: 'manifest', manifest }             file metadata + chunk hashes
 //   { t: 'ack',    i }                      receiver confirmed chunk i
 //   { t: 'done',   hashesVerified }         receiver confirmed full file
+//   { t: 'cancelled' }                      sender aborted deliberately
 //   { t: 'error',  code, message }
 //
 // Binary frames: [1-byte kind][4-byte chunk index, big-endian][payload]
@@ -16,6 +17,7 @@ export const MSG = Object.freeze({
   ACK: 'ack',
   DONE: 'done',
   ERROR: 'error',
+  CANCELLED: 'cancelled',
 });
 
 export const FRAME_KIND = Object.freeze({ RAW: 1, ENCRYPTED: 2 });

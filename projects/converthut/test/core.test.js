@@ -193,6 +193,34 @@ test('serializeYAML rejects multi-line strings instead of emitting broken YAML',
   assert.throws(() => AppCore.serializeYAML({ text: 'line1\nline2' }), /multi-line/);
 });
 
+// Regression: a bare "-" dash line parses back as null, so empty collections
+// inside arrays were silently corrupted on the roundtrip ([{}] → [null]).
+test('YAML roundtrip: empty collections inside arrays survive', () => {
+  for (const data of [[{}], [[], {}], { a: {} }, [{}, []]]) {
+    assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data, JSON.stringify(data));
+  }
+  // Inline after the dash, never a bare dash line.
+  assert.match(AppCore.serializeYAML([{}]), /- \{\}/);
+  assert.match(AppCore.serializeYAML([[], {}]), /- \[\]/);
+});
+
+// The serializer emits a bare scalar for scalar inputs; the parser reads it
+// back instead of failing on mapping rules.
+test('YAML roundtrip: top-level scalars read back through the own parser', () => {
+  assert.strictEqual(AppCore.parseYAML(AppCore.serializeYAML(5)), 5);
+  assert.strictEqual(AppCore.parseYAML(AppCore.serializeYAML('hello')), 'hello');
+  assert.strictEqual(AppCore.parseYAML(AppCore.serializeYAML(true)), true);
+  // A quoted string containing ": " is still one scalar line, not a mapping.
+  assert.strictEqual(AppCore.parseYAML(AppCore.serializeYAML('a: b')), 'a: b');
+});
+
+// Regression: a key starting with an apostrophe fell through the quoted-key
+// alternative and came back doubled and quoted ("'x" → "'''x'").
+test('YAML roundtrip: keys with leading apostrophes survive', () => {
+  const data = { "'x": 1, "it's": 2 };
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
+});
+
 // ---- NDJSON edge cases ----
 
 test('parseNDJSON tolerates trailing newline and CRLF line endings', () => {
