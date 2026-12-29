@@ -98,16 +98,17 @@ table.preview th { background: var(--accent-soft); }
       <label>Output: <select id="outFormat">
         <option value="json">JSON</option><option value="ndjson">NDJSON</option>
         <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="yaml">YAML</option>
         <option value="markdown">Markdown table</option>
       </select></label>
       <button id="convertBtn">Convert</button>
     </div>
-    <textarea id="inputText" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
+    <textarea id="inputText" aria-label="Input data" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
     <div class="msg stats" id="inputStats"></div>
-    <div class="msg" id="inputMsg"></div>
+    <div class="msg" id="inputMsg" role="status" aria-live="polite"></div>
   </div>
 
-  <div class="card">
+  <div class="card" role="region" aria-label="Conversion output">
     <div class="row" style="justify-content: space-between; align-items: center;">
       <strong>Output</strong>
       <div class="row">
@@ -115,8 +116,8 @@ table.preview th { background: var(--accent-soft); }
         <button class="ghost" id="downloadBtn">Download</button>
       </div>
     </div>
-    <textarea id="outputText" readonly></textarea>
-    <div class="msg" id="outputMsg"></div>
+    <textarea id="outputText" readonly aria-label="Conversion output"></textarea>
+    <div class="msg" id="outputMsg" role="status" aria-live="polite"></div>
   </div>
 
   <div class="card" id="previewCard">
@@ -229,6 +230,9 @@ table.preview th { background: var(--accent-soft); }
 
   // RFC 4180 CSV parser: handles quoted fields, embedded commas/newlines/quotes.
   function parseDelimited(text, delimiter) {
+    // Strip a UTF-8 BOM: Excel-exported CSV/TSV starts with \uFEFF, and
+    // without this the first header name would carry an invisible prefix.
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
     var rows = [];
     var row = [];
     var field = '';
@@ -423,6 +427,85 @@ table.preview th { background: var(--accent-soft); }
     return result;
   }
 
+  // ---------- YAML serializer (subset, mirrors the parser above) ----------
+
+  /** Strings that would be misread as another type or break block structure
+   *  need single quotes; the parser unescapes '' back to '. Multi-line
+   *  strings cannot be represented in the block subset at all. */
+  function needsYAMLQuote(s) {
+    return s === '' ||
+      s === '~' || s === 'null' || s === 'true' || s === 'false' ||
+      /^[-?:,[\]{}#&*!|>'"%@`\s]/.test(s) ||
+      /[\s]$/.test(s) ||
+      s.indexOf(': ') !== -1 || s.slice(-1) === ':' ||
+      s.indexOf(' #') !== -1 ||
+      /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
+  }
+
+  function yamlScalar(value) {
+    if (value === null || value === undefined) return 'null';
+    if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+    var s = String(value);
+    if (s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
+      throw new Error('YAML: multi-line strings are not supported by the YAML subset');
+    }
+    if (needsYAMLQuote(s)) return "'" + s.replace(/'/g, "''") + "'";
+    return s;
+  }
+
+  function serializeYAMLValue(data, indent, out) {
+    var pad = new Array(indent + 1).join(' ');
+    if (Array.isArray(data)) {
+      data.forEach(function (item) {
+        if (item !== null && typeof item === 'object') {
+          // Render nested collections starting on the dash line ("- key: v").
+          var probe = [];
+          serializeYAMLValue(item, indent + 2, probe);
+          var first = probe[0] || '';
+          var rest = probe.slice(1);
+          if (first.indexOf(':') !== -1 && !/^['"]/.test(first)) {
+            out.push(pad + '- ' + first.slice(indent + 2));
+          } else {
+            out.push(pad + '-'); // sequence of sequences / scalar-less forms
+          }
+          for (var r = 0; r < rest.length; r++) out.push(rest[r]);
+        } else {
+          out.push(pad + '- ' + yamlScalar(item));
+        }
+      });
+      return;
+    }
+    if (data !== null && typeof data === 'object') {
+      var keys = Object.keys(data);
+      if (keys.length === 0) { out.push(pad + '{}'); return; }
+      keys.forEach(function (k) {
+        var key = needsYAMLQuote(k) ? "'" + k.replace(/'/g, "''") + "'" : k;
+        var v = data[k];
+        if (v !== null && typeof v === 'object') {
+          if (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0) {
+            out.push(pad + key + ': ' + (Array.isArray(v) ? '[]' : '{}'));
+          } else {
+            out.push(pad + key + ':');
+            serializeYAMLValue(v, indent + 2, out);
+          }
+        } else {
+          out.push(pad + key + ': ' + yamlScalar(v));
+        }
+      });
+      return;
+    }
+    out.push(pad + yamlScalar(data));
+  }
+
+  /** Emit the YAML subset the parser above understands. Scalars, nested
+   *  mappings/sequences via 2-space indentation; no anchors, no multi-doc,
+   *  no block scalars (same limits as the parser). */
+  function serializeYAML(data) {
+    var out = [];
+    serializeYAMLValue(data, 0, out);
+    return out.join('\n') + '\n';
+  }
+
   function detectFormat(text) {
     var t = text.trim();
     if (t === '') return 'json';
@@ -497,6 +580,7 @@ table.preview th { background: var(--accent-soft); }
     switch (outputFormat) {
       case 'json': return serializeJSON(data);
       case 'ndjson': return serializeNDJSON(data);
+      case 'yaml': return serializeYAML(data);
       case 'csv': case 'tsv': {
         var r = toRows(data);
         return serializeDelimited(r.rows, r.columns, outputFormat === 'csv' ? ',' : '\t');
@@ -517,6 +601,7 @@ table.preview th { background: var(--accent-soft); }
     parseCSV: parseCSV,
     parseTSV: parseTSV,
     parseYAML: parseYAML,
+    serializeYAML: serializeYAML,
     detectFormat: detectFormat,
     parseInput: parseInput,
     csvEscape: csvEscape,
@@ -616,6 +701,14 @@ table.preview th { background: var(--accent-soft); }
   }
   $('convertBtn').addEventListener('click', convertNow);
 
+  // Ctrl/Cmd+Enter converts from either textarea, wherever the focus is.
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      convertNow();
+    }
+  });
+
   function renderPreview(text, fmt) {
     try {
       var data = AppCore.parseInput(text, fmt);
@@ -655,7 +748,7 @@ table.preview th { background: var(--accent-soft); }
 
   $('downloadBtn').addEventListener('click', function () {
     if (!outputText.value) return;
-    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', markdown: 'md' };
+    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', yaml: 'yaml', markdown: 'md' };
     var blob = new Blob([outputText.value], { type: 'text/plain;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

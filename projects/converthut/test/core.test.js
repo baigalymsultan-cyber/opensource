@@ -143,3 +143,94 @@ test('detectFormat distinguishes JSON, NDJSON, YAML, TSV, CSV', () => {
   assert.strictEqual(AppCore.detectFormat('a\tb\n1\t2'), 'tsv');
   assert.strictEqual(AppCore.detectFormat('a,b\n1,2'), 'csv');
 });
+
+// ---- YAML roundtrip: parse → serializeYAML → parse must be identity ----
+
+test('YAML roundtrip: parse(serialize(parse(src))) is identity for a nested subset', () => {
+  const yaml = [
+    'name: app',
+    'version: 2',
+    'enabled: true',
+    'ratio: 2.5',
+    'none: null',
+    'server:',
+    '  host: localhost',
+    '  port: 8080',
+    'tags:',
+    '  - red',
+    '  - blue',
+    'quoted: "a: b"',
+    'empty: \'\''
+  ].join('\n');
+  const once = AppCore.parseYAML(yaml);
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(once)), once,
+    'serialize output re-parses to the same value');
+});
+
+test('YAML roundtrip: array of objects survives', () => {
+  const data = [
+    { id: 1, name: 'Ada', active: true, note: null },
+    { id: 2, name: 'Alan', active: false, note: 'co­worker' },
+  ];
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
+});
+
+test('YAML roundtrip: strings that look like numbers or keywords are quoted', () => {
+  const data = { version: '2', flag: 'true', name: 'null', empty: '', lead: '-dash' };
+  const round = AppCore.parseYAML(AppCore.serializeYAML(data));
+  assert.deepStrictEqual(round, { version: '2', flag: 'true', name: 'null', empty: '', lead: '-dash' });
+  // The serializer must have quoted them, or the parser would coerce.
+  assert.match(AppCore.serializeYAML(data), /'2'/);
+  assert.match(AppCore.serializeYAML(data), /'true'/);
+});
+
+test('YAML roundtrip: single quotes and colons inside values survive', () => {
+  const data = { msg: "it's", pair: 'a: b' };
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
+});
+
+test('serializeYAML rejects multi-line strings instead of emitting broken YAML', () => {
+  assert.throws(() => AppCore.serializeYAML({ text: 'line1\nline2' }), /multi-line/);
+});
+
+// ---- NDJSON edge cases ----
+
+test('parseNDJSON tolerates trailing newline and CRLF line endings', () => {
+  assert.deepStrictEqual(AppCore.parseNDJSON('{"a":1}\n{"a":2}\n'), [{ a: 1 }, { a: 2 }]);
+  assert.deepStrictEqual(AppCore.parseNDJSON('{"a":1}\r\n{"a":2}\r\n'), [{ a: 1 }, { a: 2 }]);
+  assert.deepStrictEqual(AppCore.parseNDJSON('{"a":1}\r\n\r\n{"a":2}'), [{ a: 1 }, { a: 2 }]);
+});
+
+// ---- CSV with a UTF-8 BOM ----
+
+test('parseCSV strips a leading UTF-8 BOM (Excel-exported files)', () => {
+  const parsed = AppCore.parseCSV('\uFEFFname,city\nAda,London');
+  assert.deepStrictEqual(parsed, [{ name: 'Ada', city: 'London' }]);
+});
+
+test('parseTSV strips a leading UTF-8 BOM too', () => {
+  const parsed = AppCore.parseTSV('\uFEFFid\tname\n1\tAda');
+  assert.deepStrictEqual(parsed, [{ id: '1', name: 'Ada' }]);
+});
+
+test('convert() from a BOM-prefixed CSV produces clean JSON keys', () => {
+  const out = AppCore.convert('\uFEFFid,note\n1,"say ""hi"""', 'csv', 'json');
+  assert.deepStrictEqual(JSON.parse(out), [{ id: '1', note: 'say "hi"' }]);
+});
+
+// ---- TSV → JSON with quotes in values ----
+
+test('convert TSV to JSON keeps double quotes inside values (JSON-escaped)', () => {
+  const out = AppCore.convert('id\tquote\n1\the said "hi"\n2\talready "quoted" text', 'tsv', 'json');
+  assert.deepStrictEqual(JSON.parse(out), [
+    { id: '1', quote: 'he said "hi"' },
+    { id: '2', quote: 'already "quoted" text' },
+  ]);
+  // JSON.stringify escapes the embedded quotes; parsing restores them.
+  assert.ok(out.includes('\\"hi\\"'));
+});
+
+test('convert JSON to YAML emits the block subset', () => {
+  const out = AppCore.convert('[{"id":1,"tags":["red","blue"]}]', 'json', 'yaml');
+  assert.deepStrictEqual(AppCore.parseYAML(out), [{ id: 1, tags: ['red', 'blue'] }]);
+});

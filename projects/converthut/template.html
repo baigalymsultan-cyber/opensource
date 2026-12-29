@@ -98,16 +98,17 @@ table.preview th { background: var(--accent-soft); }
       <label>Output: <select id="outFormat">
         <option value="json">JSON</option><option value="ndjson">NDJSON</option>
         <option value="csv">CSV</option><option value="tsv">TSV</option>
+        <option value="yaml">YAML</option>
         <option value="markdown">Markdown table</option>
       </select></label>
       <button id="convertBtn">Convert</button>
     </div>
-    <textarea id="inputText" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
+    <textarea id="inputText" aria-label="Input data" placeholder="…or paste your data here / или вставьте данные здесь"></textarea>
     <div class="msg stats" id="inputStats"></div>
-    <div class="msg" id="inputMsg"></div>
+    <div class="msg" id="inputMsg" role="status" aria-live="polite"></div>
   </div>
 
-  <div class="card">
+  <div class="card" role="region" aria-label="Conversion output">
     <div class="row" style="justify-content: space-between; align-items: center;">
       <strong>Output</strong>
       <div class="row">
@@ -115,8 +116,8 @@ table.preview th { background: var(--accent-soft); }
         <button class="ghost" id="downloadBtn">Download</button>
       </div>
     </div>
-    <textarea id="outputText" readonly></textarea>
-    <div class="msg" id="outputMsg"></div>
+    <textarea id="outputText" readonly aria-label="Conversion output"></textarea>
+    <div class="msg" id="outputMsg" role="status" aria-live="polite"></div>
   </div>
 
   <div class="card" id="previewCard">
@@ -217,6 +218,14 @@ table.preview th { background: var(--accent-soft); }
   }
   $('convertBtn').addEventListener('click', convertNow);
 
+  // Ctrl/Cmd+Enter converts from either textarea, wherever the focus is.
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      convertNow();
+    }
+  });
+
   function renderPreview(text, fmt) {
     try {
       var data = AppCore.parseInput(text, fmt);
@@ -256,7 +265,7 @@ table.preview th { background: var(--accent-soft); }
 
   $('downloadBtn').addEventListener('click', function () {
     if (!outputText.value) return;
-    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', markdown: 'md' };
+    var exts = { json: 'json', ndjson: 'ndjson', csv: 'csv', tsv: 'tsv', yaml: 'yaml', markdown: 'md' };
     var blob = new Blob([outputText.value], { type: 'text/plain;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
