@@ -2,7 +2,7 @@
 // PeerJS and the QR generator are loaded globally by index.html.
 
 import { detectLang, t } from '../lib/i18n.js';
-import { SenderSession, ReceiverSession, wireChannel } from '../lib/transfer.js';
+import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, SESSION_STATE } from '../lib/transfer.js';
 
 const PEERJS_CDN_OK = typeof Peer !== 'undefined';
 const state = {
@@ -103,6 +103,17 @@ async function createLink() {
     show('share-panel');
   });
   peer.on('connection', (conn) => {
+    // A second connection while a transfer is running would interleave
+    // chunks and corrupt the stop-and-wait ack cursor: decline politely.
+    if (incomingConnectionDecision(state.session?.state) === 'reject') {
+      conn.on('open', () => {
+        try {
+          conn.send(JSON.stringify({ t: 'error', code: 'busy', message: 'sender is mid-transfer' }));
+        } catch { /* channel already closing */ }
+        setTimeout(() => conn.close?.(), 250); // let the error drain first
+      });
+      return;
+    }
     conn.on('open', async () => {
       conn.binaryType = 'arraybuffer';
       setStatus('receiverConnected');
@@ -112,6 +123,7 @@ async function createLink() {
         password: password || null,
         onprogress: setProgress,
       });
+      state.session = senderSession;
       wireChannel(channel, senderSession); // route messages into the session
       try {
         await senderSession.run();
@@ -119,6 +131,8 @@ async function createLink() {
       } catch (e) {
         console.error(e);
         setStatus('errorGeneric', 'error');
+      } finally {
+        state.session = null; // new peers are accepted again
       }
     });
     conn.on('close', () => {

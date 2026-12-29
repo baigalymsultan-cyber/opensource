@@ -15,6 +15,21 @@ const LOW_WATER = 512 * 1024;
 // Abort the transfer after this long without receiver progress (ACK watchdog).
 const STALL_TIMEOUT_MS = 30_000;
 
+export const SESSION_STATE = Object.freeze({
+  IDLE: 'idle',       // constructed, run() not called yet
+  ACTIVE: 'active',   // transfer in progress
+  DONE: 'done',       // completed successfully
+  FAILED: 'failed',   // aborted (peer error or watchdog)
+});
+
+/** Decide how to treat an incoming peer connection given the sender's
+ *  session state. While a transfer is ACTIVE a second connection would
+ *  interleave chunks and corrupt the stop-and-wait ack cursor, so it is
+ *  politely declined instead of accepted. */
+export function incomingConnectionDecision(sessionState) {
+  return sessionState === SESSION_STATE.ACTIVE ? 'reject' : 'accept';
+}
+
 export class SenderSession {
   /**
    * @param transport {RTCDataChannel-like} must support send(), bufferedAmount,
@@ -36,9 +51,14 @@ export class SenderSession {
     this.key = null;
     this.salt = null;
     this.stopped = false;
+    this.state = SESSION_STATE.IDLE;
   }
 
   async run() {
+    if (this.state === SESSION_STATE.ACTIVE) {
+      throw new Error('session already active');
+    }
+    this.state = SESSION_STATE.ACTIVE;
     const { chunkCount } = await import('./wire.js');
     const { buildManifest } = await import('./chunker.js');
     const manifest = await buildManifest(this.file, this.chunkSize);
@@ -81,6 +101,7 @@ export class SenderSession {
     if (this.acked >= this.total) {
       this.clearStallWatchdog();
       this.transport.send(JSON.stringify({ t: MSG.DONE }));
+      this.state = SESSION_STATE.DONE;
       this.resolve?.();
       this.resolve = null;
       this.reject = null;
@@ -120,6 +141,7 @@ export class SenderSession {
     } else if (msg.t === MSG.ERROR && this.reject) {
       const err = new Error(`receiver error: ${msg.code || 'unknown'}`);
       this.stop();
+      this.state = SESSION_STATE.FAILED;
       this.reject(err);
     }
   }
@@ -143,6 +165,7 @@ export class SenderSession {
       const err = new Error(`transfer stalled: no receiver progress for ${this.stallTimeoutMs} ms`);
       err.code = 'stalled';
       this.stop();
+      this.state = SESSION_STATE.FAILED;
       try {
         this.transport.close?.();
       } catch { /* already closed */ }

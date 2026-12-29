@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SenderSession, ReceiverSession, wireChannel } from '../lib/transfer.js';
+import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, SESSION_STATE } from '../lib/transfer.js';
 
 const CHUNK = 16;
 
@@ -192,4 +192,43 @@ test('receiver ignores forged SALT iteration counts (falls back to default)', as
   await sender.run(); // completes: receiver used the safe default instead
   assert.ok(receiver.getFile(), 'file assembled despite forged iterations');
   assert.equal(receiver.complete, true);
+});
+
+test('active sender session rejects duplicate peer connections (state machine)', async () => {
+  const { A } = mockPair();
+  const bytes = new Uint8Array(CHUNK * 2).map((_, i) => (i * 13) % 249);
+  const file = fakeFile(bytes, 'busy.bin');
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK });
+
+  // Idle: a first connection is accepted.
+  assert.equal(sender.state, SESSION_STATE.IDLE);
+  assert.equal(incomingConnectionDecision(sender.state), 'accept');
+
+  // Suppress acks so the session stays mid-transfer.
+  A.channel.onmessage = null;
+  const runP = sender.run();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sender.state, SESSION_STATE.ACTIVE);
+  assert.equal(incomingConnectionDecision(sender.state), 'reject',
+    'a second peer must be declined while a transfer is running');
+  await assert.rejects(() => sender.run(), /session already active/);
+
+  // Resume the transfer by feeding acks back in; state flips to done.
+  for (let i = 0; i < sender.total; i++) {
+    sender.handleControl(JSON.stringify({ t: 'ack', i }));
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await runP;
+  assert.equal(sender.state, SESSION_STATE.DONE);
+  assert.equal(incomingConnectionDecision(sender.state), 'accept');
+});
+
+test('failed sender session accepts new peers again', async () => {
+  const { A } = mockPair();
+  const sender = new SenderSession(A.channel, fakeFile(new Uint8Array(CHUNK), 'fail.bin'),
+    { chunkSize: CHUNK, stallTimeoutMs: 20 });
+  A.channel.onmessage = null;
+  await assert.rejects(sender.run(), /stalled/);
+  assert.equal(sender.state, SESSION_STATE.FAILED);
+  assert.equal(incomingConnectionDecision(sender.state), 'accept');
 });
