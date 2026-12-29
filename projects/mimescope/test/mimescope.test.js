@@ -33,6 +33,11 @@ const FIXTURES = {
   elf: Buffer.from('7f454c4602010100', 'hex'),
   wasm: Buffer.from('0061736d01000000', 'hex'),
   mp4: Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypmp42', 'latin1')]),
+  mov: Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypqt  ', 'latin1')]),
+  'ftyp-mp41': Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypmp41', 'latin1')]),
+  'ftyp-isom': Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypisom', 'latin1')]),
+  'ftyp-iso2': Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypiso2', 'latin1')]),
+  'ftyp-unknown': Buffer.concat([Buffer.from('00000018', 'hex'), Buffer.from('ftypmp71', 'latin1')]),
   wav: Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.from('24000000', 'hex'), Buffer.from('WAVE', 'latin1')]),
   avi: Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.from('24000000', 'hex'), Buffer.from('AVI ', 'latin1')]),
   webp: Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.from('24000000', 'hex'), Buffer.from('WEBP', 'latin1')]),
@@ -84,6 +89,34 @@ test('mp4 signature is matched at offset 4 (ftyp box)', () => {
   assert.equal(detect(FIXTURES.mp4).id, 'mp4');
   // wrong offset: ftyp at 0 is not a valid mp4 header
   assert.equal(detect(Buffer.from('ftypmp42', 'latin1')), null);
+});
+
+// Regression: detection used to label ANY ftyp box as mp4, so a QuickTime
+// .mov (major brand 'qt  ') was flagged MISMATCH against its .mov extension.
+test('ftyp major brand picks mov vs mp4, unknown brands stay generic', () => {
+  // 'qt  ' brand is a QuickTime movie, not an mp4
+  const mov = detect(FIXTURES.mov);
+  assert.equal(mov.id, 'mov');
+  assert.equal(mov.ext, 'mov');
+  assert.equal(mov.mime, 'video/quicktime');
+  // every standard ISO-base-media brand is mp4
+  for (const key of ['ftyp-isom', 'ftyp-mp41', 'ftyp-iso2']) {
+    assert.equal(detect(FIXTURES[key]).id, 'mp4', `${key} should be mp4`);
+  }
+  assert.equal(detect(FIXTURES.mp4).id, 'mp4'); // mp42
+  // a brand we do not know (mp71 = mpeg-7 era) is generic ISO media,
+  // never a false mp4/mov label
+  const generic = detect(FIXTURES['ftyp-unknown']);
+  assert.equal(generic.id, 'ftyp');
+  assert.equal(generic.label, 'ISO media (ftyp)');
+  assert.equal(generic.ext, 'ftyp');
+});
+
+// Regression: a .mov file must not mismatch its own extension.
+test('a QuickTime movie named .mov does not mismatch', () => {
+  assert.deepEqual(compareExt('mov', 'clip.mov'), { actual: 'mov', mismatch: false });
+  // mov bytes named .mp4 IS a mismatch — the extension lies
+  assert.equal(compareExt('mov', 'clip.mp4').mismatch, true);
 });
 
 test('RIFF subtypes are distinguished before the generic RIFF rule', () => {
@@ -205,8 +238,7 @@ test('CLI --json flags a renamed exe and exits 1', async () => {
   }
 });
 
-test('CLI exits 0 when every extension matches', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mimescope-cli-'));
+test('CLI exits 0 when every extension matches', async () => {  const dir = mkdtempSync(join(tmpdir(), 'mimescope-cli-'));
   try {
     writeFileSync(join(dir, 'real.png'), FIXTURES.png);
     writeFileSync(join(dir, 'doc.pdf'), FIXTURES.pdf);
@@ -232,6 +264,39 @@ test('CLI checks individual file paths and exits 2 on a missing file', async () 
       (err) => err.code === 2 && /no such file/.test(err.stderr),
     );
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression: an unreadable file during --all used to crash with a stack
+// trace and exit 1 — indistinguishable from a mismatch. Now it is a
+// per-file 'error' record and a distinct exit code 2.
+test('CLI --all reports unreadable files as error records and exits 2', async () => {
+  const { chmodSync } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'mimescope-cli-'));
+  try {
+    writeFileSync(join(dir, 'open.png'), FIXTURES.png);
+    writeFileSync(join(dir, 'locked.png'), FIXTURES.png);
+    chmodSync(join(dir, 'locked.png'), 0o000);
+    const bin = new URL('../bin/mimescope.js', import.meta.url).pathname;
+    const result = await run(process.execPath, [bin, '--all', dir, '--json']).then(
+      () => null,
+      (err) => err,
+    );
+    assert.ok(result, 'CLI should exit non-zero with an unreadable file');
+    assert.equal(result.code, 2);
+    assert.ok(!/at async/.test(result.stderr), 'no stack trace on stderr');
+    const parsed = JSON.parse(result.stdout);
+    assert.equal(parsed.summary.errors, 1);
+    assert.equal(parsed.summary.mismatch, 0);
+    const bad = parsed.files.find((f) => f.error);
+    assert.equal(bad.file, 'locked.png');
+    assert.match(bad.error, /EACCES/);
+    // the readable file was still checked
+    const good = parsed.files.find((f) => f.file === 'open.png');
+    assert.equal(good.detected.id, 'png');
+  } finally {
+    chmodSync(join(dir, 'locked.png'), 0o644);
     rmSync(dir, { recursive: true, force: true });
   }
 });

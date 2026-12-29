@@ -21,7 +21,8 @@ Usage:
   mimescope --all [dir]        check every file in a directory (recursive)
   mimescope --all dir --json   machine-readable output
 
-Exit codes: 0 all extensions match, 1 at least one mismatch, 2 usage error.`;
+Exit codes: 0 all extensions match, 1 at least one mismatch, 2 usage error or
+files that could not be read (reported per file, never a stack trace).`;
 
 function parseArgs(argv) {
   const args = { files: [], all: null, json: false };
@@ -62,16 +63,29 @@ async function sniff(filePath) {
 /**
  * One check record: detected real type vs. declared extension.
  * A file we cannot identify (detected === null) never mismatches.
+ * `error` marks a file that could not be read (permissions, races).
  */
 function checkOne(relPath, detected) {
   const { actual, mismatch } = compareExt(detected ? detected.ext : null, relPath);
   return { file: relPath, detected, expected: actual, mismatch };
 }
 
+function errorRecord(relPath, err) {
+  return {
+    file: relPath,
+    detected: null,
+    expected: null,
+    mismatch: false,
+    error: err && err.code ? `${err.code}: could not read file` : 'could not read file',
+  };
+}
+
 function renderHuman(records, target) {
   const lines = [`mimescope — ${records.length} file(s) checked in ${target}`, ''];
   for (const r of records) {
-    if (r.mismatch) {
+    if (r.error) {
+      lines.push(`error    ${r.file} — ${r.error}`);
+    } else if (r.mismatch) {
       lines.push(`MISMATCH ${r.file} — real type ${r.detected.label} (${r.detected.mime}), extension says .${r.expected}`);
     } else if (r.detected) {
       lines.push(`ok       ${r.file} — ${r.detected.label} (${r.detected.mime})`);
@@ -80,9 +94,15 @@ function renderHuman(records, target) {
     }
   }
   const mismatches = records.filter((r) => r.mismatch).length;
-  if (mismatches > 0) {
+  const errors = records.filter((r) => r.error).length;
+  if (mismatches > 0 || errors > 0) {
     lines.push('');
-    lines.push(`${mismatches} mismatch(es) — real type disagrees with extension`);
+    if (mismatches > 0) {
+      lines.push(`${mismatches} mismatch(es) — real type disagrees with extension`);
+    }
+    if (errors > 0) {
+      lines.push(`${errors} file(s) could not be read — run with sufficient permissions`);
+    }
   }
   return lines.join('\n');
 }
@@ -109,15 +129,19 @@ async function main() {
     try {
       records.push(checkOne(rel, await sniff(filePath)));
     } catch (err) {
-      if (err && err.code === 'ENOENT') {
+      if (err && err.code === 'ENOENT' && args.all === null) {
         console.error(`mimescope: no such file: ${filePath}`);
         process.exitCode = 2;
         return;
       }
-      throw err;
+      // Any other read failure (EACCES, races) becomes a per-file error
+      // record: the audit continues, and partial failure exits 2 — distinct
+      // from mismatches (1) and from a fully clean run (0).
+      records.push(errorRecord(rel, err));
     }
   }
 
+  const hadErrors = records.some((r) => r.error);
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -127,6 +151,7 @@ async function main() {
           summary: {
             checked: records.length,
             mismatch: records.filter((r) => r.mismatch).length,
+            errors: records.filter((r) => r.error).length,
           },
         },
         null,
@@ -136,7 +161,7 @@ async function main() {
   } else {
     console.log(renderHuman(records, target));
   }
-  process.exitCode = records.some((r) => r.mismatch) ? 1 : 0;
+  process.exitCode = hadErrors ? 2 : records.some((r) => r.mismatch) ? 1 : 0;
 }
 
 main().catch((err) => {

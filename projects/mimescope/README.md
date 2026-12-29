@@ -97,14 +97,14 @@ OOXML formats are recognized inside their ZIP container by scanning stored file 
 |---|---|
 | `0` | every identified file matches its extension (unknown types are fine) |
 | `1` | at least one mismatch — CI should fail |
-| `2` | usage error (no files given, missing file, unknown option) |
+| `2` | usage error (no files given, missing file, unknown option) or files that could not be read (reported per file as `error`, never a stack trace) |
 
-Files with no extension, or with an extension mimescope does not know, are reported as checked but never mismatch. Alias extensions (`jpeg`/`jpg`, `gzip`/`gz`, `tiff`/`tif`, `html`/`htm`, `mpeg`/`mpg`, `yaml`/`yml`) are treated as matching.
+Files with no extension, or with an extension mimescope does not know, are reported as checked but never mismatch. Alias extensions (`jpeg`/`jpg`, `gzip`/`gz`, `tiff`/`tif`, `html`/`htm`, `mpeg`/`mpg`, `yaml`/`yml`) are treated as matching. During `--all`, a file that cannot be read (e.g. `EACCES`) is reported as an `error` record and the run exits `2` — distinct from a mismatch (`1`) and from a clean run (`0`); the remaining files are still checked.
 
 ## How it works
 
 - Reads only the first 8 KiB of each file — no full scans, nothing uploaded.
-- Matches bytes against the built-in signature table, most specific first: `ftyp` at offset 4 for MP4, format tags at offset 8 inside RIFF containers, the level digit for BZIP2, Office markers inside ZIP.
+- Matches bytes against the built-in signature table, most specific first: ftyp major brands at offset 8 (`qt  ` → mov, `isom`/`mp42`/`mp41`/`iso2` → mp4, anything else → generic ftyp), format tags at offset 8 inside RIFF containers, the level digit for BZIP2, Office markers inside ZIP.
 - `--all` walks the directory recursively, skipping `.git`.
 
 ## Development

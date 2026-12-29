@@ -105,10 +105,28 @@ export const SIGNATURES = [
     magic: '0061736d',
   },
   {
+    id: 'mov',
+    label: 'QuickTime movie',
+    ext: 'mov',
+    mime: 'video/quicktime',
+    magic: '66747970', // 'ftyp' box at offset 4
+    offset: 4,
+    ftypBrand: '71742020', // 'qt  '
+  },
+  {
     id: 'mp4',
     label: 'MP4 video (ISO base media)',
     ext: 'mp4',
     mime: 'video/mp4',
+    magic: '66747970', // 'ftyp' box at offset 4
+    offset: 4,
+    ftypBrands: ['69736f6d', '6d703432', '6d703431', '69736f32'], // isom, mp42, mp41, iso2
+  },
+  {
+    id: 'ftyp',
+    label: 'ISO media (ftyp)',
+    ext: 'ftyp',
+    mime: 'application/octet-stream',
     magic: '66747970', // 'ftyp' box at offset 4
     offset: 4,
   },
@@ -200,6 +218,9 @@ function bytesAt(buf, offset, bytes) {
 /**
  * True when `buf` starts like `sig` describes.
  * BZ2 refinement: the byte after 'BZh' must be a digit 1-9.
+ * ftyp refinement: `ftypBrand` is one exact 4-byte major brand (offset 8-12);
+ * `ftypBrands` is a list of them. An ftyp box with any other major brand
+ * falls through to the generic 'ftyp' signature — it is never mislabeled.
  */
 export function matchSignature(buf, sig) {
   if (!bytesAt(buf, sig.offset ?? 0, hexToBytes(sig.magic))) return false;
@@ -208,12 +229,22 @@ export function matchSignature(buf, sig) {
     const level = buf[3];
     return level >= 0x31 && level <= 0x39;
   }
+  if (sig.ftypBrand && !ftypBrandIs(buf, sig.ftypBrand)) return false;
+  if (sig.ftypBrands && !sig.ftypBrands.some((b) => ftypBrandIs(buf, b))) {
+    return false;
+  }
   if (sig.markers) {
     const window = buf.subarray(0, Math.min(buf.length, 65536));
     const text = window.toString('latin1');
     return sig.markers.some((m) => text.includes(m));
   }
   return true;
+}
+
+/** Exact 4-byte major-brand comparison at offset 8 (short buffer = no match). */
+function ftypBrandIs(buf, brandHex) {
+  const brand = hexToBytes(brandHex);
+  return bytesAt(buf, 8, brand);
 }
 
 /** The table itself, exported for tests and tooling. */
