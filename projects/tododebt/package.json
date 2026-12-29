@@ -1,0 +1,40 @@
+{
+  "name": "tododebt",
+  "version": "0.1.0",
+  "description": "Audit TODO/FIXME debt: markers in comments, issue references, owners, age via git blame — a debt policy, not grep.",
+  "main": "lib/rules.js",
+  "type": "module",
+  "bin": {
+    "tododebt": "bin/tododebt.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "todo",
+    "fixme",
+    "technical-debt",
+    "audit",
+    "lint",
+    "cli",
+    "developer-tools"
+  ],
+  "author": "Sultan Baigalym <baigalymsultan@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/baigalymsultan-cyber/opensource",
+    "directory": "projects/tododebt"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}
