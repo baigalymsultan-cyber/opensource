@@ -67,9 +67,10 @@ Exit codes: `0` — clean or warnings only; `1` — error-level findings; `2` �
 
 ## Limitations
 
-- **Comment detection is a line-oriented heuristic, not a parser.** It knows the comment syntax of common file types (`//`, `#`, `<!-- -->`, `/* */`) and ignores markers inside string literals — including escaped quotes and template literals. It does not track multi-line state across lines, so a marker inside a multi-line string literal may be reported, and exotic nesting (a comment marker inside a string inside a comment) can mislead it. The policy verdicts (issue, owner, age) are exact; only the comment/string distinction is heuristic.
+- **Comment detection is a line-oriented heuristic, not a parser.** It knows the comment syntax of common file types (`//`, `#`, `<!-- -->`, `/* */`) and ignores markers inside string literals — including escaped quotes and template literals. It does not track multi-line state across lines, so a marker inside a multi-line string literal may be reported, and exotic nesting (a comment marker inside a string inside a comment) can mislead it. The policy verdicts (issue, owner, age) are exact; only the comment/string distinction is heuristic. Apostrophes inside words (`don't`) never open a string, and a quote left open at end of line is not a literal. Text formats (`.md`, `.markdown`, `.txt`) have no comments or strings — every marker occurrence counts; on code lines a marker needs comment context or a note-style prefix (bullet, heading, numbering).
 - **Blame mode requires git.** `--max-age` outside a repository (or on untracked files) is skipped with a note, not silently. Shallow clones may report unavailable blame for files with truncated history.
 - **Unknown extensions** are scanned with the `//`, `/* */`, `#` comment trio; binary files (>1 MiB or a NUL byte in the first 8 KiB) are skipped.
+- **Dotfiles are scanned on purpose.** `.env`, `.github/`, and other hidden files are included — secret-bearing files often carry TODO debris (`TODO: rotate this key`). If secret values inside them trigger false findings, exclude them explicitly (`--ignore '.env*'`).
 - **Markers are case-sensitive** — `todo` is not `TODO`. Word boundaries apply: `TODOS` or `myTODO` do not match.
 
 ## Examples
