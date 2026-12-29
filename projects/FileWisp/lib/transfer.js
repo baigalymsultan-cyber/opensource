@@ -47,6 +47,7 @@ export class SenderSession {
     this.chunkSize = chunkSize;
     this.stallTimeoutMs = stallTimeoutMs;
     this.stallTimer = null;
+    this.failError = null;
     this.acked = 0; // highest contiguously acked chunk
     this.key = null;
     this.salt = null;
@@ -58,6 +59,7 @@ export class SenderSession {
     if (this.state === SESSION_STATE.ACTIVE) {
       throw new Error('session already active');
     }
+    if (this.failError) throw this.failError; // failed before run() finished starting
     this.state = SESSION_STATE.ACTIVE;
     const { chunkCount } = await import('./wire.js');
     const { buildManifest } = await import('./chunker.js');
@@ -82,6 +84,12 @@ export class SenderSession {
     }));
 
     return new Promise((resolve, reject) => {
+      // fail() may have fired while run() was still awaiting its imports —
+      // settle immediately instead of arming a watchdog for a dead session.
+      if (this.failError) {
+        reject(this.failError);
+        return;
+      }
       this.resolve = resolve;
       this.reject = reject;
       this.armStallWatchdog();
@@ -178,6 +186,28 @@ export class SenderSession {
   clearStallWatchdog() {
     clearTimeout(this.stallTimer);
     this.stallTimer = null;
+  }
+
+  /** Fail the session immediately instead of waiting for the stall watchdog.
+   *  Called when the underlying connection drops while the transfer is
+   *  ACTIVE: without it the sender would sit in ACTIVE for up to
+   *  stallTimeoutMs, rejecting legitimate reconnects with `busy`. */
+  fail(code = 'connection-lost', message = 'connection lost') {
+    if (this.state !== SESSION_STATE.ACTIVE) return false;
+    const err = new Error(message);
+    err.code = code;
+    // Stored before stop()/state changes so a fail() racing run()'s async
+    // startup (reject not yet assigned) still settles the run() promise.
+    this.failError = err;
+    this.stop();
+    this.state = SESSION_STATE.FAILED;
+    try {
+      this.transport.close?.();
+    } catch { /* already closed */ }
+    this.reject?.(err);
+    this.resolve = null;
+    this.reject = null;
+    return true;
   }
 
   stop() {

@@ -74,6 +74,38 @@ test('plain transfer end-to-end over mock channel', async () => {
   assert.equal(receiverProgress.at(-1)[0], receiverProgress.at(-1)[1]);
 });
 
+
+// F-3 regression: a dropped receiver channel must fail the sender session
+// immediately (error.code 'connection-lost'), not leave it ACTIVE until the
+// stall watchdog — which made legitimate reconnects get `busy` for up to 30 s.
+test('connection drop mid-transfer fails session immediately and unblocks reconnect', async () => {
+  const { A } = mockPair();
+  const file = fakeFile(new Uint8Array(40));
+  // No receiver wired: the channel goes silent, like a vanished peer.
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK, stallTimeoutMs: 30_000 });
+  const runP = sender.run();
+  assert.equal(incomingConnectionDecision(sender.state), 'reject');
+
+  // The channel's close event fires mid-transfer (app.js calls fail() here).
+  const closedAt = process.hrtime.bigint();
+  sender.fail('connection-lost', 'receiver connection lost');
+  await assert.rejects(runP, (e) => e.code === 'connection-lost');
+  const elapsedMs = Number(process.hrtime.bigint() - closedAt) / 1e6;
+
+  assert.equal(sender.state, SESSION_STATE.FAILED);
+  assert.ok(elapsedMs < 5000, `failed in ${elapsedMs.toFixed(0)} ms, well under the watchdog`);
+  // The busy window is closed: the next connection is accepted again.
+  assert.equal(incomingConnectionDecision(sender.state), 'accept');
+});
+
+test('fail() is a no-op once the session is no longer ACTIVE', async () => {
+  const bytes = new Uint8Array(30).fill(7);
+  const { sender } = await runTransfer(bytes);
+  assert.equal(sender.state, SESSION_STATE.DONE);
+  assert.equal(sender.fail('connection-lost'), false);
+  assert.equal(sender.state, SESSION_STATE.DONE);
+});
+
 test('password-protected transfer end-to-end', async () => {
   const bytes = new TextEncoder().encode('TOP SECRET attachment payload 1234567890');
   const { sender, receiver } = await runTransfer(bytes, { password: 's3cret', name: 'notes.txt' });
