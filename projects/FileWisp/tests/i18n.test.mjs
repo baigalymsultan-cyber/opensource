@@ -30,3 +30,13 @@ test('t() falls back to EN then to the key itself', () => {
   assert.equal(t('de', 'send'), STRINGS.en.send);
   assert.equal(t('ru', 'missing_key'), 'missing_key');
 });
+
+test('cancel UI strings exist in both languages', () => {
+  // Sender-side abort shipped with three strings: the button label, its
+  // localized aria-label, and the status shown after the abort.
+  for (const key of ['cancel', 'cancelAria', 'transferCancelled']) {
+    assert.ok(STRINGS.en[key], `en.${key} is present`);
+    assert.ok(STRINGS.ru[key], `ru.${key} is present`);
+    assert.notEqual(STRINGS.en[key], STRINGS.ru[key], `${key} is actually translated`);
+  }
+});
