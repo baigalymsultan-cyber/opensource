@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — 2026-12-29
+
+- Fixed a data-corruption blocker: YAML comments starting with `#` are no longer stripped inside quoted values (`note: "cost #5 total"` keeps its full value). Comment stripping is now quote-aware.
+- Added support for zero-indent YAML sequences (`attendees:\n- Ada`).
+- Removed a stale nested `.github` workflow directory.
+
 ## 0.1.1 — 2026-12-29
 
 - `examples/` — three verified input/output pairs (JSON→CSV, YAML→JSON, NDJSON→Markdown); the test suite runs each through the converter and asserts byte-exact output.

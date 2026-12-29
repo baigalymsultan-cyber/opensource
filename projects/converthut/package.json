@@ -1,6 +1,6 @@
 {
   "name": "converthut",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Local browser-based data converter in a single HTML file. No server, no uploads.",
   "main": "app-core.js",
   "scripts": {
@@ -8,7 +8,17 @@
     "build": "node build.mjs",
     "verify": "node build.mjs && git diff --exit-code dist/index.html"
   },
-  "keywords": ["csv", "json", "ndjson", "tsv", "yaml", "converter", "local-first"],
+  "keywords": [
+    "csv",
+    "json",
+    "ndjson",
+    "tsv",
+    "yaml",
+    "converter",
+    "local-first"
+  ],
   "license": "MIT",
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

@@ -8,10 +8,13 @@
 
 | Проект | Что это | Тип | Тесты |
 |---|---|---|---|
-| [FileWisp](projects/FileWisp/) | Передача файлов из браузера в браузер через WebRTC. Без аккаунтов, без хранения, без следов. Опциональный пароль (AES-256-GCM), QR/ссылка, проверка целостности по SHA-256 для каждой части. | Веб-приложение (статика) | 32 |
-| [converthut](projects/converthut/) | Офлайн-конвертер в одном файле: JSON / NDJSON / CSV / TSV / YAML-подмножество. Ничего не покидает вкладку. | Веб-приложение (один файл) | 22 |
-| [envetch](projects/envetch/) | CLI сканирует исходники и конфиги и генерирует безопасный `.env.example` с плейсхолдерами — реальные секреты не копируются никогда. | CLI (Node ≥18) | 15 |
-| [prepubcheck](skills/prepubcheck/) | Скилл для агентов + CLI, которые проверяют репозиторий перед публикацией: вероятные секреты, гигиена, отсутствие README/LICENSE/CI. | Скилл + CLI | 24 |
+| [FileWisp](projects/FileWisp/) | Передача файлов из браузера в браузер через WebRTC. Без аккаунтов, без хранения, без следов. Опциональный пароль (AES-256-GCM), QR/ссылка, проверка целостности по SHA-256 для каждой части. | Веб-приложение (статика) | 49 |
+| [converthut](projects/converthut/) | Офлайн-конвертер в одном файле: JSON / NDJSON / CSV / TSV / YAML-подмножество. Ничего не покидает вкладку. | Веб-приложение (один файл) | 28 |
+| [redactlet](projects/redactlet/) | Офлайн-редактор в одном файле: маскирует email, IP, UUID, номера карт (Luhn), API-ключи и свои regex-паттерны перед вставкой текста куда-либо. | Веб-приложение (один файл) | 40 |
+| [envetch](projects/envetch/) | CLI сканирует исходники и конфиги и генерирует безопасный `.env.example` с плейсхолдерами — реальные секреты не копируются никогда. | CLI (Node ≥18) | 17 |
+| [gitnope](projects/gitnope/) | CLI-аудит `.gitignore`: отслеживаемые файлы под правилами игнора, мёртвые и избыточные правила — матчер с семантикой git(5), `--json` для CI. | CLI (Node ≥18) | 38 |
+| [mimescope](projects/mimescope/) | CLI определяет реальный тип файла по magic bytes и ловит расширения, которые лгут (переименованный `.exe` больше не «.png»). Режим `--all` для CI. | CLI (Node ≥18) | 23 |
+| [prepubcheck](skills/prepubcheck/) | Скилл для агентов + CLI, которые проверяют репозиторий перед публикацией: вероятные секреты, гигиена, отсутствие README/LICENSE/CI. | Скилл + CLI | 27 |
 
 ## Скиллы
 
@@ -35,10 +38,7 @@ skills/     # переиспользуемые скиллы агентов (SKIL
 ```bash
 git clone https://github.com/baigalymsultan-cyber/opensource.git
 cd opensource
-npm test --prefix projects/FileWisp
-npm test --prefix projects/converthut
-npm test --prefix projects/envetch
-npm test --prefix skills/prepubcheck
+for d in projects/FileWisp projects/converthut projects/redactlet projects/envetch projects/gitnope projects/mimescope skills/prepubcheck skills/deep-research skills/demolab skills/codebase-guardrails skills/api-provider-safety; do npm test --prefix "$d" || exit 1; done
 ```
 
 CI (GitHub Actions) запускает тест-скрипт каждого найденного `package.json` на Node 18/20/22 и падает при любой красной сюите.

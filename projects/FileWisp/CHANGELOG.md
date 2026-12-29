@@ -3,6 +3,43 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- ACK-stall watchdog: the sender aborts with `error.code = 'stalled'` after 30 s
+  without a chunk ACK and closes the channel (re-armed on every ACK).
+- Sender session state machine (`idle → active → done/failed`): duplicate peer
+  connections during an active transfer are politely rejected (`busy` + close).
+- Optional self-hosted STUN/TURN via the `?ice=` query parameter (URL-encoded
+  JSON `RTCIceServer`); off by default, strict parser, documented credential
+  caveat when ICE config travels inside the share link.
+- Accessibility and mobile polish: `aria-live`/`role=status` statuses, ARIA
+  progress bar values, focus management after `show()`, keyboard-operable
+  drop-zone, `prefers-reduced-motion`, 480 px layout breakpoint.
+- Self-hosted TURN guide (coturn, ports, `?ice=`) and a "connectivity loss and
+  reconnect" section in both READMEs, plus UI screenshots in `docs/`.
+
+### Fixed
+
+- A dropped receiver channel now fails the session immediately with
+  `connection-lost` instead of waiting out the 30 s watchdog before allowing a
+  reconnect (`busy` window eliminated).
+- `input[type=file]` click inside the drop-zone no longer recurses / double-opens
+  the file dialog (`stopPropagation`).
+- Statistics polling stops when a transfer completes instead of running until
+  the page is closed.
+- PBKDF2 iteration values from the SALT are capped to the integer range
+  100 000–2 000 000; anything else falls back to the default 250 000.
+- CHANGELOG now reflects the second wave (stale entry, `package.json` version).
+
+### Tests
+
+- 49 tests (protocol, crypto, chunker, transfer, i18n, ICE parser, state
+  machine regressions).
+
+[0.2.0]: https://github.com/baigalymsultan-cyber/opensource/releases/tag/v0.2.0
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

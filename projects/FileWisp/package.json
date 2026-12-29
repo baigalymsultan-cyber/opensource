@@ -1,6 +1,6 @@
 {
   "name": "filewisp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces.",
   "license": "MIT",
   "author": "Sultan Baigalym <baigalymsultan@gmail.com>",

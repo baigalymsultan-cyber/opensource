@@ -1,6 +1,6 @@
 {
   "name": "mimescope",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Detect the real file type from magic bytes and flag extension mismatches.",
   "main": "lib/detect.js",
   "type": "module",

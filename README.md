@@ -8,10 +8,13 @@ Practical, dependency-light developer tools and reusable agent skills. Every pro
 
 | Project | What it is | Type | Tests |
 |---|---|---|---|
-| [FileWisp](projects/FileWisp/) | Browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces. Optional password (AES-256-GCM), QR/link pairing, per-chunk SHA-256 integrity. | Web app (static) | 32 |
-| [converthut](projects/converthut/) | Offline single-file browser converter: JSON / NDJSON / CSV / TSV / YAML-subset. Nothing leaves the tab. | Web app (single file) | 22 |
-| [envetch](projects/envetch/) | CLI that scans source/config files and generates a safe `.env.example` with placeholder values — never copies real secrets. | CLI (Node ≥18) | 15 |
-| [prepubcheck](skills/prepubcheck/) | Agent skill + CLI that audits a repository before publication: likely secrets, hygiene gaps, missing README/LICENSE/CI essentials. | Agent skill + CLI | 24 |
+| [FileWisp](projects/FileWisp/) | Browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces. Optional password (AES-256-GCM), QR/link pairing, per-chunk SHA-256 integrity. | Web app (static) | 49 |
+| [converthut](projects/converthut/) | Offline single-file browser converter: JSON / NDJSON / CSV / TSV / YAML-subset. Nothing leaves the tab. | Web app (single file) | 28 |
+| [redactlet](projects/redactlet/) | Offline single-file text redactor: masks emails, IPs, UUIDs, card numbers (Luhn), API-key-like tokens and custom regex patterns before you paste text anywhere. | Web app (single file) | 40 |
+| [envetch](projects/envetch/) | CLI that scans source/config files and generates a safe `.env.example` with placeholder values — never copies real secrets. | CLI (Node ≥18) | 17 |
+| [gitnope](projects/gitnope/) | CLI that audits a `.gitignore`: tracked files matching ignore rules, dead patterns, redundant rules — git(5)-semantics matcher, `--json` for CI. | CLI (Node ≥18) | 38 |
+| [mimescope](projects/mimescope/) | CLI that detects real file types by magic bytes and flags extensions that lie (a renamed `.exe` is a `.png` no more). `--all` mode for CI. | CLI (Node ≥18) | 23 |
+| [prepubcheck](skills/prepubcheck/) | Agent skill + CLI that audits a repository before publication: likely secrets, hygiene gaps, missing README/LICENSE/CI essentials. | Agent skill + CLI | 27 |
 
 ## Skills
 
@@ -35,10 +38,7 @@ skills/     # reusable agent skills (SKILL.md + scripts + checks)
 ```bash
 git clone https://github.com/baigalymsultan-cyber/opensource.git
 cd opensource
-npm test --prefix projects/FileWisp
-npm test --prefix projects/converthut
-npm test --prefix projects/envetch
-npm test --prefix skills/prepubcheck
+for d in projects/FileWisp projects/converthut projects/redactlet projects/envetch projects/gitnope projects/mimescope skills/prepubcheck skills/deep-research skills/demolab skills/codebase-guardrails skills/api-provider-safety; do npm test --prefix "$d" || exit 1; done
 ```
 
 CI (GitHub Actions) runs every discovered `package.json` test script on Node 18/20/22 and fails on any red suite.

@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-29
+
+### Fixed
+
+- `ftyp` ISO-media detection now reads the major brand: `qt  ` maps to `mov`,
+  `isom`/`mp42`/`mp41`/`iso2` to `mp4`, and unknown brands report a generic
+  `ISO media (ftyp)` that never triggers a mismatch (`.mov` files are no longer
+  flagged against MP4).
+- Read errors during `--all` are reported per file as `error` entries and produce
+  exit code 2 for partial failures instead of a stack trace with exit 1.
+- README (EN+RU): the OXML heuristic is described as a heuristic, and a
+  Limitations section documents ftyp brands, OOXML markers, the java-class /
+  Mach-O fat overlap, symlink skipping, and the 8 KiB sniff window.
+
+### Tests
+
+- 23 tests including `.mov` brand and unreadable-file regressions.
+
+[0.1.1]: https://github.com/baigalymsultan-cyber/opensource/releases/tag/v0.2.0
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

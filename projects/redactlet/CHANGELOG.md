@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 — 2026-12-29
+
+- IPv4 addresses at the end of a sentence are now masked (`server at 10.0.0.1.`) without regressing version-like strings such as `1.2.3.4.5`.
+- README (EN+RU): corrected the detector-priority description to match the code and expanded Limitations (long-word API-key masking, IPv4-like versions, custom-pattern ReDoS).
+
 ## 0.1.0 — 2026-12-29
 
 Initial release.
