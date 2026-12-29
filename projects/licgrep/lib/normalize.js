@@ -44,3 +44,31 @@ export function sameSpdxId(a, b) {
   return typeof a === 'string' && typeof b === 'string' &&
     a.trim().toLowerCase() === b.trim().toLowerCase();
 }
+
+/** Matches a minimal SPDX expression member: an id, possibly with "+". */
+const SPDX_ID_RE = /[A-Za-z0-9][A-Za-z0-9._+*-]*/g;
+
+/**
+ * Extract the member ids of a minimal SPDX expression: "MIT OR Apache-2.0",
+ * "(MIT OR Apache-2.0)". Splits on OR (case-insensitive) and returns every
+ * id it contains, in order. A plain id returns as a single-element list.
+ * AND/WITH and other SPDX operators are not expressions licgrep understands;
+ * an id list is still extracted, but callers decide what is consistent.
+ * @param {string} expression
+ * @returns {string[]} member ids, or [] for non-string input
+ */
+export function spdxExpressionIds(expression) {
+  if (typeof expression !== 'string') return [];
+  const withoutParens = expression.replace(/[()]/g, ' ');
+  if (!/\bor\b/i.test(withoutParens)) {
+    const single = withoutParens.trim();
+    return single ? [single] : [];
+  }
+  return withoutParens
+    .split(/\bOR\b/i)
+    .map((part) => {
+      const match = part.match(SPDX_ID_RE);
+      return match ? match[0] : '';
+    })
+    .filter(Boolean);
+}

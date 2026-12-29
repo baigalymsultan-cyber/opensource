@@ -4,7 +4,7 @@
 //   warning — suspicious but not fatal
 //   info    — visibility only, never fails the run
 
-import { sameSpdxId } from './normalize.js';
+import { sameSpdxId, spdxExpressionIds } from './normalize.js';
 
 /**
  * @typedef {'error'|'warning'|'info'} Severity
@@ -14,6 +14,20 @@ import { sameSpdxId } from './normalize.js';
  * @property {string} project      project path or 'monorepo'
  * @property {string} message
  */
+
+/**
+ * Compare a declared value (SPDX header id or package.json.license) against
+ * the detected license. Accepts simple ids and minimal "X OR Y" expressions:
+ * an expression is consistent when ANY of its members matches the detection.
+ * @param {string} declared
+ * @param {string} detected
+ * @returns {boolean}
+ */
+function declaredMatches(declared, detected) {
+  const members = spdxExpressionIds(declared);
+  if (members.length === 0) return sameSpdxId(declared, detected);
+  return members.some((id) => sameSpdxId(id, detected));
+}
 
 /**
  * @param {WorkspaceReport} report
@@ -66,9 +80,10 @@ export function buildFindings(report) {
       });
     }
 
-    // SPDX headers vs detected license file.
+    // SPDX headers vs detected license file. Headers may carry minimal
+    // "X OR Y" expressions; the whole expression is shown in the message.
     const detected = fileIds.length === 1 ? fileIds[0] : null;
-    if (detected && headerIds.some((id) => !sameSpdxId(id, detected))) {
+    if (detected && headerIds.some((id) => !declaredMatches(id, detected))) {
       findings.push({
         severity: 'warning',
         type: 'header-mismatch',
@@ -94,7 +109,7 @@ export function buildFindings(report) {
           project: project.path,
           message: 'package.json has no "license" field',
         });
-      } else if (detected && !sameSpdxId(pkg.license, detected)) {
+      } else if (detected && !declaredMatches(pkg.license, detected)) {
         findings.push({
           severity: 'error',
           type: 'license-mismatch',
