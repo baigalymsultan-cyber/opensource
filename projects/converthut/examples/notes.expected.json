@@ -1,0 +1,11 @@
+{
+  "title": "Standup",
+  "attendees": [
+    "Ada",
+    "Alan"
+  ],
+  "meta": {
+    "duration": 15,
+    "recorded": false
+  }
+}

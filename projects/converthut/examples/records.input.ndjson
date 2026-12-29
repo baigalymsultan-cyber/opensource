@@ -1,0 +1,2 @@
+{"user": {"name": "Ada", "address": {"city": "Oslo"}}, "tags": ["dev", "ops"], "items": [{"id": 1}, {"id": 2}]}
+{"user": {"name": "Alan", "address": {"city": "Lima"}}, "tags": ["en"], "items": [{"id": 3}]}
