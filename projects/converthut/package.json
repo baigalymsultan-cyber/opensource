@@ -4,7 +4,7 @@
   "description": "Local browser-based data converter in a single HTML file. No server, no uploads.",
   "main": "app-core.js",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test",
     "build": "node build.mjs",
     "verify": "node build.mjs && git diff --exit-code dist/index.html"
   },

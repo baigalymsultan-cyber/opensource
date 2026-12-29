@@ -7,7 +7,7 @@
     "envetch": "bin/envetch.js"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "keywords": [
     "env",
