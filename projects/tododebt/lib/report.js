@@ -47,12 +47,31 @@ export function renderJson(auditResult) {
   );
 }
 
+// GitHub Actions workflow commands have reserved sequences. Property values
+// must escape % CR LF : , ; the message body escapes % CR LF. Without this,
+// a path or reason containing `::` or a comma corrupts the annotation.
+function escapeGithubProp(value) {
+  return String(value)
+    .replaceAll('%', '%25')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A')
+    .replaceAll(':', '%3A')
+    .replaceAll(',', '%2C');
+}
+
+function escapeGithubMessage(value) {
+  return String(value)
+    .replaceAll('%', '%25')
+    .replaceAll('\r', '%0D')
+    .replaceAll('\n', '%0A');
+}
+
 /** GitHub Actions workflow commands (annotations). */
 export function renderGithub({ findings }) {
   return findings
     .map((f) =>
-      `::${f.severity} file=${f.file},line=${f.line},col=${f.column}::` +
-      `${f.file}:${f.line}: ${f.marker} — ${f.reason}`,
+      `::${f.severity} file=${escapeGithubProp(f.file)},line=${f.line},col=${f.column}::` +
+      escapeGithubMessage(`${f.file}:${f.line}: ${f.marker} — ${f.reason}`),
     )
     .join('\n');
 }

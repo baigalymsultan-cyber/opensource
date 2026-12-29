@@ -62,7 +62,9 @@ export function evaluateHit({ marker, text, column }, policy, age) {
     if (age.days === null) {
       reasons.push('uncommitted line — blame age unknown');
     } else if (age.days > policy.maxAgeDays) {
-      reasons.push(`marker is ${age.days} days old (max-age is ${policy.maxAgeDays})`);
+      // Age arrives as a blame-derived float; the verdict compares exactly,
+      // the reason reports whole days ("3 days old", never "3.5 days old").
+      reasons.push(`marker is ${Math.floor(age.days)} days old (max-age is ${policy.maxAgeDays})`);
     }
   }
 
