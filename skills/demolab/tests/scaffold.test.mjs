@@ -44,3 +44,22 @@ test('scaffold refuses to overwrite an existing directory', () => {
 test('scaffold without a name exits 1', () => {
   assert.throws(() => execFileSync('bash', [SCRIPT], { encoding: 'utf8' }));
 });
+
+// --- example lab must stay runnable and structurally complete ---
+
+const EXAMPLE = new URL('../examples/csv-read', import.meta.url).pathname;
+
+test('example lab run.sh executes and reports both runners', () => {
+  const out = execFileSync('bash', [join(EXAMPLE, 'run.sh')], { encoding: 'utf8' });
+  assert.match(out, /split: \d+ lines in [\d.]+ ms/);
+  assert.match(out, /readline: \d+ lines in [\d.]+ ms/);
+});
+
+test('example REPORT.md keeps the template structure with a filled verdict', () => {
+  const report = readFileSync(join(EXAMPLE, 'REPORT.md'), 'utf8');
+  for (const heading of ['**Hypothesis:**', '**Falsification threshold:**', '## Method', '## Environment', '## Results', '## Verdict', '## Decision', '## Reproduce']) {
+    assert.ok(report.includes(heading), `missing ${heading}`);
+  }
+  assert.match(report, /\*\*Refuted|Confirmed|Inconclusive\*\*/);
+  assert.ok(readFileSync(join(EXAMPLE, 'hypothesis.txt'), 'utf8').includes('falsification threshold:'));
+});

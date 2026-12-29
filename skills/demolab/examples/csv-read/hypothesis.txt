@@ -1,0 +1,3 @@
+A naive split('\n') read will be slower than a buffered line reader
+because the whole file is materialized in memory at once.
+falsification threshold: split faster than readline on a ~1 MB CSV
