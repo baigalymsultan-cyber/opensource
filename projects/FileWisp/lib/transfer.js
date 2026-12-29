@@ -219,6 +219,14 @@ export class SenderSession {
       w();
     }
   }
+
+  /** Sender-initiated abort: the user pressed Cancel mid-transfer. Same
+   *  machinery as fail() (state machine → FAILED, channel closed so the
+   *  receiver notices instead of stalling), but a distinct error code so
+   *  the UI can show "cancelled" rather than a failure. */
+  cancel() {
+    return this.fail('cancelled', 'transfer cancelled by sender');
+  }
 }
 
 export class ReceiverSession {

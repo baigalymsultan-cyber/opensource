@@ -264,3 +264,64 @@ test('failed sender session accepts new peers again', async () => {
   assert.equal(sender.state, SESSION_STATE.FAILED);
   assert.equal(incomingConnectionDecision(sender.state), 'accept');
 });
+
+test('cancel() aborts an active transfer with code cancelled and closes the channel', async () => {
+  const { A } = mockPair();
+  const file = fakeFile(new Uint8Array(CHUNK).fill(3), 'cancel.bin');
+  const sender = new SenderSession(A.channel, file, { chunkSize: CHUNK, stallTimeoutMs: 30_000 });
+  A.channel.onmessage = null; // receiver silent: transfer stays mid-flight
+  let closed = false;
+  A.channel.close = () => { closed = true; };
+
+  const runP = sender.run();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sender.state, SESSION_STATE.ACTIVE);
+
+  sender.cancel();
+  await assert.rejects(runP, (e) => {
+    assert.equal(e.code, 'cancelled');
+    assert.match(e.message, /cancelled/);
+    return true;
+  });
+  assert.equal(sender.state, SESSION_STATE.FAILED);
+  assert.equal(closed, true, 'transport closed so the receiver notices immediately');
+  assert.equal(sender.stopped, true, 'pump loop and watchdog stopped');
+  // The busy window is closed: new peers are accepted again.
+  assert.equal(incomingConnectionDecision(sender.state), 'accept');
+});
+
+test('cancel() is a no-op once the transfer has completed', async () => {
+  const bytes = new Uint8Array(CHUNK).fill(9);
+  const { A, B } = mockPair();
+  const sender = new SenderSession(A.channel, fakeFile(bytes, 'done.bin'), { chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, {});
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  await sender.run();
+  assert.equal(sender.state, SESSION_STATE.DONE);
+  assert.equal(sender.cancel(), false, 'cancel after DONE does not touch the state machine');
+  assert.equal(sender.state, SESSION_STATE.DONE);
+});
+
+test('cancel() before completion never marks the receiver complete', async () => {
+  const { A, B } = mockPair();
+  const sender = new SenderSession(A.channel, fakeFile(new Uint8Array(CHUNK * 2), 'nodone.bin'),
+    { chunkSize: CHUNK, stallTimeoutMs: 30_000 });
+  const receiver = new ReceiverSession(B.channel, {});
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  // Swallow ACKs before run(): the receiver still gets chunks, but the
+  // stop-and-wait sender never advances — deterministic mid-flight state
+  // (mock delivery is microtask-fast, so a late pause races completion).
+  B.channel.send = () => {};
+  const runP = sender.run();
+  await new Promise((r) => setTimeout(r, 10));
+  sender.cancel();
+  await assert.rejects(runP, (e) => {
+    assert.equal(e.code, 'cancelled');
+    return true;
+  });
+  await new Promise((r) => setTimeout(r, 20)); // let queued messages drain
+  assert.equal(receiver.complete, false, 'receiver never marks a cancelled transfer complete');
+  assert.equal(receiver.getFile(), null);
+});

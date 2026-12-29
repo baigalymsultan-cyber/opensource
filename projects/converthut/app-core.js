@@ -99,6 +99,9 @@
 
   // RFC 4180 CSV parser: handles quoted fields, embedded commas/newlines/quotes.
   function parseDelimited(text, delimiter) {
+    // Strip a UTF-8 BOM: Excel-exported CSV/TSV starts with \uFEFF, and
+    // without this the first header name would carry an invisible prefix.
+    if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
     var rows = [];
     var row = [];
     var field = '';
@@ -293,6 +296,85 @@
     return result;
   }
 
+  // ---------- YAML serializer (subset, mirrors the parser above) ----------
+
+  /** Strings that would be misread as another type or break block structure
+   *  need single quotes; the parser unescapes '' back to '. Multi-line
+   *  strings cannot be represented in the block subset at all. */
+  function needsYAMLQuote(s) {
+    return s === '' ||
+      s === '~' || s === 'null' || s === 'true' || s === 'false' ||
+      /^[-?:,[\]{}#&*!|>'"%@`\s]/.test(s) ||
+      /[\s]$/.test(s) ||
+      s.indexOf(': ') !== -1 || s.slice(-1) === ':' ||
+      s.indexOf(' #') !== -1 ||
+      /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
+  }
+
+  function yamlScalar(value) {
+    if (value === null || value === undefined) return 'null';
+    if (typeof value === 'boolean' || typeof value === 'number') return String(value);
+    var s = String(value);
+    if (s.indexOf('\n') !== -1 || s.indexOf('\r') !== -1) {
+      throw new Error('YAML: multi-line strings are not supported by the YAML subset');
+    }
+    if (needsYAMLQuote(s)) return "'" + s.replace(/'/g, "''") + "'";
+    return s;
+  }
+
+  function serializeYAMLValue(data, indent, out) {
+    var pad = new Array(indent + 1).join(' ');
+    if (Array.isArray(data)) {
+      data.forEach(function (item) {
+        if (item !== null && typeof item === 'object') {
+          // Render nested collections starting on the dash line ("- key: v").
+          var probe = [];
+          serializeYAMLValue(item, indent + 2, probe);
+          var first = probe[0] || '';
+          var rest = probe.slice(1);
+          if (first.indexOf(':') !== -1 && !/^['"]/.test(first)) {
+            out.push(pad + '- ' + first.slice(indent + 2));
+          } else {
+            out.push(pad + '-'); // sequence of sequences / scalar-less forms
+          }
+          for (var r = 0; r < rest.length; r++) out.push(rest[r]);
+        } else {
+          out.push(pad + '- ' + yamlScalar(item));
+        }
+      });
+      return;
+    }
+    if (data !== null && typeof data === 'object') {
+      var keys = Object.keys(data);
+      if (keys.length === 0) { out.push(pad + '{}'); return; }
+      keys.forEach(function (k) {
+        var key = needsYAMLQuote(k) ? "'" + k.replace(/'/g, "''") + "'" : k;
+        var v = data[k];
+        if (v !== null && typeof v === 'object') {
+          if (Array.isArray(v) ? v.length === 0 : Object.keys(v).length === 0) {
+            out.push(pad + key + ': ' + (Array.isArray(v) ? '[]' : '{}'));
+          } else {
+            out.push(pad + key + ':');
+            serializeYAMLValue(v, indent + 2, out);
+          }
+        } else {
+          out.push(pad + key + ': ' + yamlScalar(v));
+        }
+      });
+      return;
+    }
+    out.push(pad + yamlScalar(data));
+  }
+
+  /** Emit the YAML subset the parser above understands. Scalars, nested
+   *  mappings/sequences via 2-space indentation; no anchors, no multi-doc,
+   *  no block scalars (same limits as the parser). */
+  function serializeYAML(data) {
+    var out = [];
+    serializeYAMLValue(data, 0, out);
+    return out.join('\n') + '\n';
+  }
+
   function detectFormat(text) {
     var t = text.trim();
     if (t === '') return 'json';
@@ -367,6 +449,7 @@
     switch (outputFormat) {
       case 'json': return serializeJSON(data);
       case 'ndjson': return serializeNDJSON(data);
+      case 'yaml': return serializeYAML(data);
       case 'csv': case 'tsv': {
         var r = toRows(data);
         return serializeDelimited(r.rows, r.columns, outputFormat === 'csv' ? ',' : '\t');
@@ -387,6 +470,7 @@
     parseCSV: parseCSV,
     parseTSV: parseTSV,
     parseYAML: parseYAML,
+    serializeYAML: serializeYAML,
     detectFormat: detectFormat,
     parseInput: parseInput,
     csvEscape: csvEscape,

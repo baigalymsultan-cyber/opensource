@@ -42,6 +42,21 @@ Redactlet exists for text you are about to paste somewhere — a bug tracker, a 
 2. Paste text into the input box — redaction runs as you type.
 3. Pick the masking mode: `[REDACTED:type]` placeholder or partial (last 4 characters kept).
 4. Check the counters, review the output, then **Copy** it.
+5. **Reset** clears the input and the result in one click (the original text stays in your clipboard history only if you copied it — Redactlet itself keeps nothing).
+
+### Copying — what happens in each context
+
+- **https / localhost** (secure context): the modern async Clipboard API is used.
+- **Plain http** (e.g. `file://` in some setups or an intranet host): the Clipboard API is unavailable, so Copy falls back to `document.execCommand('copy')` on a selection of the output.
+- **Neither available**: Copy shows an explicit "Could not copy — select the text and copy it manually" message instead of failing silently. The strategy decision lives in the pure `copyPlan()` helper and is unit-tested.
+
+Status messages (copied / failure / redaction summary / reset confirmation) are `role="status"` live regions (`aria-live="polite"`), so screen readers announce them without moving focus.
+
+### Accessibility notes
+
+- All three status lines (input summary, output copy status, pattern messages) are polite live regions.
+- Status colors meet WCAG AA contrast in both themes: success `#15803d` on white (5.0:1), count chips `#3d54d9` on their background (5.4:1); dark-theme tokens exceed 6:1.
+- The markup has no duplicate element IDs.
 
 ### Custom patterns
 
@@ -77,7 +92,7 @@ When two detectors claim overlapping spans, the earlier-starting match wins; tie
 ## Development
 
 ```sh
-npm test          # 38 test cases (node:test) — detectors, Luhn, masking modes, custom patterns
+npm test          # 44 test cases (node:test) — detectors, Luhn, masking modes, custom patterns, copyPlan
 npm run build     # node build.mjs — inline redaction.js into dist/index.html
 npm run verify    # build + fail if dist/index.html is stale
 ```

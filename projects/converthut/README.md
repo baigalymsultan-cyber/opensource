@@ -111,12 +111,23 @@ The YAML parser is a **compact, hand-written subset**, not a full YAML 1.2 imple
 
 **Not supported:** block scalars (`|`, `>`), anchors/aliases (`&`, `*`), multi-document streams (`---`), tags, merge keys, tab indentation (rejected with an error), keys containing colons, flow collections spanning multiple lines. Comments are stripped quote-aware, so `#` inside `'single'` or `"double"` values is kept. If you need full YAML, convert with a complete parser first, then feed JSON here.
 
+YAML is also available as an **output** format. The serializer emits the same subset: nested mappings/sequences via 2-space indentation, and single quotes around anything that would otherwise be misread (`'2'`, `'true'`, values containing `: `, leading `-`). Multi-line strings are rejected with an error instead of silently emitting broken YAML. The test suite asserts `parse(serialize(parse(src)))` identity for a representative subset.
+
 ## CSV / TSV details
 
 - The first row is always the header; data starts on row two.
 - Quoting follows RFC 4180: fields containing the delimiter, quotes, or newlines are wrapped in `"`, embedded quotes are doubled (`""`).
 - A quote is only recognized at the start of a field; a quote in the middle of a value is literal.
 - Trailing blank lines are dropped; fully empty input yields no rows.
+- A leading UTF-8 BOM (as written by Excel's "CSV UTF-8" export) is stripped, so the first header name comes through clean.
+
+## Keyboard
+
+- <kbd>Ctrl/Cmd</kbd>+<kbd>Enter</kbd> — convert, from either textarea (same as the Convert button).
+
+## Accessibility
+
+Conversion status (success and error) is announced to screen readers: both status lines are `role="status"` live regions with `aria-live="polite"`. The output panel is a labelled region, and focus stays where you are while converting — nothing moves it.
 
 ## Examples
 
@@ -129,7 +140,7 @@ The `examples/` directory holds three input/output pairs, and the test suite run
 ## Development
 
 ```sh
-npm test          # 26 test cases (node:test) — CSV escaping, NDJSON, YAML subset, flattening, examples
+npm test          # 39 test cases (node:test) — CSV escaping, NDJSON, YAML subset + roundtrip, flattening, examples
 npm run build     # node build.mjs — inline app-core.js into dist/index.html
 npm run verify    # build + fail if dist/index.html is stale
 ```

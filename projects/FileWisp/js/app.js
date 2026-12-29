@@ -41,6 +41,7 @@ function applyLang() {
   $('lang-toggle').textContent = t(state.lang, 'langToggle');
   $('progress-track').setAttribute('aria-label', t(state.lang, 'progressLabel'));
   $('recv-progress-track').setAttribute('aria-label', t(state.lang, 'progressLabel'));
+  $('cancel-transfer').setAttribute('aria-label', t(state.lang, 'cancelAria'));
   localStorage.setItem('filewisp-lang', state.lang);
 }
 
@@ -157,6 +158,7 @@ async function createLink() {
     conn.on('open', async () => {
       conn.binaryType = 'arraybuffer';
       setStatus('receiverConnected');
+      $('cancel-transfer').classList.remove('hidden'); // the sender can abort from now on
       const stopWatch = watchConnection(peer, () => {
         // Peer connection failed without a channel 'close' event (ICE death):
         // fail the session immediately rather than waiting for the watchdog.
@@ -176,9 +178,12 @@ async function createLink() {
         setStatus('transferComplete', 'ok');
       } catch (e) {
         console.error(e);
-        setStatus('errorGeneric', 'error');
+        // A deliberate cancel is not a failure: say so, and skip the alarm.
+        setStatus(e.code === 'cancelled' ? 'transferCancelled' : 'errorGeneric',
+          e.code === 'cancelled' ? '' : 'error');
       } finally {
         stopWatch(); // transfer over: stop the getStats polling
+        $('cancel-transfer').classList.add('hidden');
         state.session = null; // new peers are accepted again
       }
     });
@@ -328,6 +333,11 @@ function init() {
     applyLang();
   });
   $('create-link').addEventListener('click', createLink);
+  $('cancel-transfer').addEventListener('click', () => {
+    // cancel() rejects run() with code 'cancelled'; the catch block shows
+    // the localized "cancelled" status. No-op outside an active transfer.
+    state.session?.cancel();
+  });
   $('copy-link').addEventListener('click', async () => {
     await navigator.clipboard.writeText($('share-link').textContent);
     $('copy-link').textContent = t(state.lang, 'copied');
