@@ -50,16 +50,16 @@ function renderQr(text, target) {
   el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
 }
 
-function setStatus(key, kind = '') {
-  const el = $('status');
+function setStatus(key, kind = '', prefix = '') {
+  const el = $(`${prefix}status`);
   el.textContent = t(state.lang, key);
   el.className = `status ${kind}`;
 }
 
-function setProgress(done, total) {
+function setProgress(done, total, prefix = '') {
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
-  $('progress-fill').style.width = `${pct}%`;
-  $('progress-text').textContent = `${pct}% (${done}/${total})`;
+  $(`${prefix}progress-fill`).style.width = `${pct}%`;
+  $(`${prefix}progress-text`).textContent = `${pct}% (${done}/${total})`;
 }
 
 async function watchConnection(pc) {
@@ -107,11 +107,12 @@ async function createLink() {
       conn.binaryType = 'arraybuffer';
       setStatus('receiverConnected');
       watchConnection(peer);
-      const senderSession = new SenderSession(conn, state.file, {
+      const channel = adaptConn(conn);
+      const senderSession = new SenderSession(channel, state.file, {
         password: password || null,
         onprogress: setProgress,
       });
-      wireChannel(conn, senderSession); // route messages into the session
+      wireChannel(channel, senderSession); // route messages into the session
       try {
         await senderSession.run();
         setStatus('transferComplete', 'ok');
@@ -130,6 +131,14 @@ async function createLink() {
   });
 }
 
+/** Adapt a PeerJS DataConnection (EventEmitter 'data') to the DataChannel
+ *  surface wireChannel expects: .send() and an .onmessage property. */
+function adaptConn(conn) {
+  const ch = { send: (data) => conn.send(data) };
+  conn.on('data', (data) => ch.onmessage?.({ data }));
+  return ch;
+}
+
 // ---- Receiver flow ----
 
 async function receiveFlow() {
@@ -137,42 +146,67 @@ async function receiveFlow() {
   if (!peerId) return;
   show('receive-panel');
   if (!PEERJS_CDN_OK) {
-    setStatus('errorGeneric', 'error');
+    setStatus('errorGeneric', 'error', 'recv-');
     return;
   }
+  // The password is requested when the sender's SALT arrives (the transfer
+  // declares itself protected), not at page load.
   const receiver = new ReceiverSession(null, {
-    password: $('recv-password').value || null,
     onprogress: (done, total) => {
-      setStatus('receiving');
-      setProgress(done, total);
+      setStatus('receiving', '', 'recv-');
+      setProgress(done, total, 'recv-');
+    },
+    getPassword: () => promptPassword(),
+    oncomplete: () => {
+      setStatus('transferComplete', 'ok', 'recv-');
+      const blob = receiver.getFile();
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      $('download').href = url;
+      $('download').download = receiver.assembler.manifest.name;
+      $('download').classList.remove('hidden');
+      $('recv-password-row').classList.add('hidden');
     },
   });
+  window.__filewispReceiver = receiver; // for debugging
   const peer = new Peer();
   peer.on('open', () => {
     const conn = peer.connect(peerId, { reliable: true });
     conn.on('open', () => {
       conn.binaryType = 'arraybuffer';
       watchConnection(peer);
-      wireChannel(conn, receiver);
+      wireChannel(adaptConn(conn), receiver);
     });
   });
   peer.on('error', (err) => {
     console.error(err);
-    setStatus('linkExpired', 'error');
+    setStatus('linkExpired', 'error', 'recv-');
   });
-  const poll = setInterval(() => {
-    const blob = receiver.getFile();
-    if (blob) {
-      clearInterval(poll);
-      setStatus('transferComplete', 'ok');
-      const url = URL.createObjectURL(blob);
-      $('download').href = url;
-      $('download').download = receiver.assembler.manifest.name;
-      $('download').classList.remove('hidden');
-      $('recv-password-row').classList.add('hidden');
-    }
-  }, 500);
-  window.__filewispReceiver = receiver; // for manual password retry
+}
+
+/** Show the password row once and resolve with the entered value on Unlock
+ *  or Enter. Resolves immediately if the user already typed one. */
+function promptPassword() {
+  $('recv-password-row').classList.remove('hidden');
+  $('recv-status').textContent = t(state.lang, 'enterPassword');
+  $('recv-status').className = 'status';
+  return new Promise((resolve) => {
+    const input = $('recv-password');
+    const submit = () => {
+      const v = input.value;
+      if (!v) return; // a protected transfer cannot proceed without it
+      cleanup();
+      resolve(v);
+    };
+    const onEnter = (e) => { if (e.key === 'Enter') submit(); };
+    const cleanup = () => {
+      $('recv-unlock').removeEventListener('click', submit);
+      input.removeEventListener('keydown', onEnter);
+    };
+    $('recv-unlock').addEventListener('click', submit);
+    input.addEventListener('keydown', onEnter);
+    input.focus();
+  });
 }
 
 // ---- Wiring ----

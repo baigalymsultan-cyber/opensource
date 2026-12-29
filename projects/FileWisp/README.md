@@ -73,7 +73,7 @@ npm run serve   # static server on :8080
 
 The protocol logic (`lib/wire.js`, `lib/transfer.js`, `lib/chunker.js`, `lib/crypto.js`) is transport-agnostic and fully covered by `node:test` — the sender and receiver are exercised end-to-end over an in-memory channel, including the password path and failure modes.
 
-CI runs the suite on Node 18/20/22 and deploys the site to GitHub Pages after a green `main`.
+CI runs the suite on Node 18/20/22 from the repository-level workflow.
 
 ## Contributing
 

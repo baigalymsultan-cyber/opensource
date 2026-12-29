@@ -112,6 +112,26 @@ test('duplicate chunk delivery does not double-count', async () => {
   assert.equal(receiver.assembler.received.size, before);
 });
 
+test('receiver prompts for password on SALT and fires oncomplete', async () => {
+  const bytes = new TextEncoder().encode('prompted password transfer payload');
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, 'prompt.txt');
+  const sender = new SenderSession(A.channel, file, { password: 'pw123', chunkSize: CHUNK });
+  let prompted = 0;
+  let completed = false;
+  const receiver = new ReceiverSession(B.channel, {
+    getPassword: async () => { prompted++; return 'pw123'; },
+    oncomplete: () => { completed = true; },
+  });
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  await sender.run();
+  assert.equal(prompted, 1);
+  assert.equal(completed, true);
+  const got = new TextDecoder().decode(await receiver.getFile().arrayBuffer());
+  assert.equal(got, 'prompted password transfer payload');
+});
+
 test('empty file transfers as a single empty chunk', async () => {
   const bytes = new Uint8Array(0);
   const { A, B } = mockPair();

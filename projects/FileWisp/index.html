@@ -116,13 +116,14 @@
     <!-- Receiver -->
     <section class="card panel hidden" id="receive-panel">
       <p data-i18n="receiverGet"></p>
-      <div id="recv-password-row">
+      <div id="recv-password-row" class="hidden">
         <label for="recv-password" data-i18n="enterPassword"></label>
         <input type="password" id="recv-password" autocomplete="off">
+        <button class="secondary" id="recv-unlock" data-i18n="unlock"></button>
       </div>
-      <div class="status" id="status"></div>
-      <div class="progress-track"><div id="progress-fill"></div></div>
-      <div id="progress-text"></div>
+      <div class="status" id="recv-status"></div>
+      <div class="progress-track"><div id="recv-progress-fill"></div></div>
+      <div id="recv-progress-text"></div>
       <a id="download" class="primary hidden" style="display:block;text-align:center;text-decoration:none;color:#fff;background:var(--ok);border-radius:10px;padding:0.8rem;margin-top:1rem" data-i18n="saveFile"></a>
     </section>
 

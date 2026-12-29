@@ -141,11 +141,16 @@ export class ReceiverSession {
    * @param transport {RTCDataChannel-like}
    * @param onprogress {Function} (receivedChunks, totalChunks)
    * @param password {string} optional — must match the sender's
+   * @param getPassword {Function} optional — async, called when the sender's
+   *   SALT arrives and no password is set; resolves with the entered password
+   * @param oncomplete {Function} optional — called when the transfer completes
    */
-  constructor(transport, { onprogress = () => {}, password = null } = {}) {
+  constructor(transport, { onprogress = () => {}, password = null, getPassword = null, oncomplete = () => {} } = {}) {
     this.transport = transport;
     this.onprogress = onprogress;
     this.password = password;
+    this.getPassword = getPassword;
+    this.oncomplete = oncomplete;
     this.key = null;
     this.assembler = null;
     this.complete = false;
@@ -159,13 +164,17 @@ export class ReceiverSession {
       return;
     }
     if (msg.t === MSG.SALT) {
-      if (!this.password) return; // unexpected; sender will fail on decrypt
+      let pwd = this.password;
+      if (pwd == null && this.getPassword) pwd = await this.getPassword();
+      if (!pwd) return; // no password available; sender fails on decrypt
+      this.password = pwd;
       const salt = Uint8Array.from(atob(msg.saltB64), (c) => c.charCodeAt(0));
-      this.key = await deriveKey(this.password, salt, msg.iterations || 250000);
+      this.key = await deriveKey(pwd, salt, msg.iterations || 250000);
     } else if (msg.t === MSG.MANIFEST) {
       this.assembler = new ChunkAssembler(msg.manifest);
     } else if (msg.t === MSG.DONE) {
       this.complete = this.assembler !== null && this.assembler.isComplete();
+      if (this.complete) this.oncomplete();
     }
   }
 
