@@ -432,7 +432,7 @@ table.preview th { background: var(--accent-soft); }
           arr.push(parseBlock(indent + 1));
         } else {
           var im = item.match(/^("([^"]*)"|'([^']*)'|[^:]+):(?:\s+(.*))?$/);
-          if (im && item.indexOf(':') !== -1) {
+          if (im && item.indexOf(':') !== -1 && !wholeLineQuoted(item)) {
             // inline mapping start: "- key: value" — re-inject as a mapping at indent+2
             lines.splice(pos.i, 0, { indent: indent + 2, text: item });
             arr.push(parseMapping(indent + 2));
@@ -461,15 +461,18 @@ table.preview th { background: var(--accent-soft); }
 
   /** Strings that would be misread as another type or break block structure
    *  need single quotes; the parser unescapes '' back to '. Multi-line
-   *  strings cannot be represented in the block subset at all. */
+   *  strings cannot be represented in the block subset at all. The boolean
+   *  set follows YAML 1.1 (y/yes/n/no/on/off, any case): other YAML parsers
+   *  coerce them, so they must never travel as plain scalars. */
   function needsYAMLQuote(s) {
     return s === '' ||
-      s === '~' || s === 'null' || s === 'true' || s === 'false' ||
+      s === '~' ||
+      /^(y|yes|n|no|on|off|true|false|null)$/i.test(s) ||
       /^[-?:,[\]{}#&*!|>'"%@`\s]/.test(s) ||
       /[\s]$/.test(s) ||
       s.indexOf(': ') !== -1 || s.slice(-1) === ':' ||
       s.indexOf(' #') !== -1 ||
-      /^-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
+      /^[-+]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(s);
   }
 
   function yamlScalar(value) {
@@ -500,10 +503,14 @@ table.preview th { background: var(--accent-soft); }
           serializeYAMLValue(item, indent + 2, probe);
           var first = probe[0] || '';
           var rest = probe.slice(1);
-          if (first.indexOf(':') !== -1 && !/^['"]/.test(first)) {
+          if (first.slice(indent + 2).indexOf(':') !== -1 && !/^\s*-\s/.test(first.slice(indent + 2))) {
             out.push(pad + '- ' + first.slice(indent + 2));
           } else {
-            out.push(pad + '-'); // nested sequences stay in block style
+            // Nested sequence: the dash stands alone and the child's first
+            // line follows at indent+2 — dropping it here was the silent
+            // data-loss bug ([[1,2],[3]] roundtripped as [[2],null]).
+            out.push(pad + '-');
+            out.push(first);
           }
           for (var r = 0; r < rest.length; r++) out.push(rest[r]);
         } else {
