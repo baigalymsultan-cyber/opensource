@@ -90,6 +90,10 @@ Captured from a local preview (`npm run serve`) with staged demo state:
 |---|---|---|
 | ![Sender drop zone](docs/drop-zone.png) | ![Share link and QR](docs/share-panel.png) | ![Receiver progress](docs/receive-panel.png) |
 
+| Drop-zone drag-over highlight | Sender: cancel a running transfer |
+|---|---|
+| ![Drop-zone drag-over highlight](docs/drop-zone-dragover.png) | ![Cancel transfer during a running transfer](docs/cancel-transfer.png) |
+
 ![Mobile layout at 400px](docs/mobile-receive.png)
 
 ## Honest limitations

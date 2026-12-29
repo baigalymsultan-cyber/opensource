@@ -90,6 +90,10 @@ https://ваш-хост/?ice=%5B%7B%22urls%22%3A%22turn%3Aturn.example.org%3A347
 |---|---|---|
 | ![Зона перетаскивания](docs/drop-zone.png) | ![Ссылка и QR](docs/share-panel.png) | ![Прогресс получения](docs/receive-panel.png) |
 
+| Подсветка drop-zone при перетаскивании | Отправитель: отмена идущей передачи |
+|---|---|
+| ![Подсветка при перетаскивании](docs/drop-zone-dragover.png) | ![Кнопка отмены во время передачи](docs/cancel-transfer.png) |
+
 ![Мобильная вёрстка на 400px](docs/mobile-receive.png)
 
 ## Честные ограничения
