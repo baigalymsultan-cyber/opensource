@@ -39,6 +39,8 @@ export function findDeadPatterns(rules, treeEntries) {
   const out = [];
   for (const rule of rules) {
     if (rule.negated) continue; // negation is intent, not a matcher
+    // Symlink entries are included: the walker does not follow symlinks but
+    // reports their paths, so a pattern matching only a symlink is alive.
     const alive = treeEntries.some((e) => ruleMatches(rule, e.path, e.isDir));
     if (!alive) {
       out.push({

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -50,6 +50,28 @@ test('tracked file re-included by a later negation is not a blocker', () => {
   assert.deepEqual(
     findings.map((f) => f.file),
     ['logs/drop.log'],
+  );
+});
+
+// Regression: git cannot re-include a file under a directory excluded by a
+// directory pattern — `build/` makes git skip the whole dir, so
+// `!build/important.md` is a no-op and the file stays tracked-ignored.
+test('negation under a dir-only excluded directory does not re-include (git semantics)', () => {
+  const rules = parseGitignore('build/\n!build/important.md');
+  const findings = findTrackedIgnored(rules, ['build/important.md', 'build/out.js']);
+  assert.deepEqual(
+    findings.map((f) => f.file),
+    ['build/important.md', 'build/out.js'],
+  );
+  assert.equal(findings[0].rule, 'build/');
+});
+
+test('negation under a non-dir-only exclusion still re-includes', () => {
+  const rules = parseGitignore('build/*\n!build/important.md');
+  const findings = findTrackedIgnored(rules, ['build/important.md', 'build/out.js']);
+  assert.deepEqual(
+    findings.map((f) => f.file),
+    ['build/out.js'],
   );
 });
 
@@ -172,6 +194,48 @@ test('CLI exits 2 when the target has no .gitignore', async () => {
     await assert.rejects(
       run(process.execPath, [new URL('../bin/gitnope.js', import.meta.url).pathname, dir]),
       (err) => err.code === 2 && /no .gitignore/.test(err.stderr),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression: an unhandled internal error (here: a gitignore rule with a
+// reversed character class that fails regex compilation) must not share
+// exit code 1 with blocker findings — it exits 2 with a stderr message.
+test('CLI exits 2 on an internal error, distinct from blockers', async () => {
+  const dir = makeTree({ '.gitignore': '[z-a]\n', 'a.txt': '' });
+  try {
+    await assert.rejects(
+      run(process.execPath, [new URL('../bin/gitnope.js', import.meta.url).pathname, dir]),
+      (err) => err.code === 2 && /gitnope:/.test(err.stderr),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Regression: a pattern matching only a symlink is not dead — the walker
+// does not follow symlinks but keeps their paths for liveness checks.
+test('pattern matching only a symlink is not reported dead', () => {
+  const dir = makeTree({ 'keep.txt': '' });
+  try {
+    symlinkSync('keep.txt', join(dir, 'ghost.log'));
+    const rules = parseGitignore('*.log');
+    assert.deepEqual(findDeadPatterns(rules, targets(dir)), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pattern matching nothing (not even a symlink) is still dead', () => {
+  const dir = makeTree({ 'keep.txt': '' });
+  try {
+    symlinkSync('keep.txt', join(dir, 'ghost.log'));
+    const rules = parseGitignore('*.tmp');
+    assert.deepEqual(
+      findDeadPatterns(rules, targets(dir)).map((f) => f.rule),
+      ['*.tmp'],
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

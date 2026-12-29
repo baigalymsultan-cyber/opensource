@@ -133,6 +133,8 @@ async function main() {
 }
 
 main().catch((err) => {
+  // Unhandled error: distinct from blocker findings (exit 1) and usage
+  // errors (exit 2 for arg parsing) — an unexpected crash also exits 2.
   console.error(`gitnope: ${err && err.stack ? err.stack : err}`);
-  process.exitCode = 1;
+  process.exitCode = 2;
 });

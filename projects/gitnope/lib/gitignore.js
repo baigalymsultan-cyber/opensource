@@ -5,7 +5,9 @@
  * Implements the subset of gitignore(5) semantics that matters in practice:
  * comments, blank lines, negation (`!`), dir-only patterns (trailing `/`),
  * anchoring (leading `/` or an embedded `/`), `**`, `*`, `?`, char classes,
- * and backslash escapes. Last matching rule wins (git semantics).
+ * and backslash escapes. Last matching rule wins (git semantics), with one
+ * git subtlety: a negation cannot re-include a file whose parent directory
+ * was excluded by a directory pattern (git never descends into it).
  */
 
 const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g;
@@ -157,11 +159,26 @@ export function ruleMatches(rule, path, isDir = false) {
  * Effective match: the LAST rule that matches the path wins (git semantics).
  * Returns the winning rule, or null when nothing matches or the winner is a
  * negation (path is not ignored).
+ *
+ * Git subtlety: "It is not possible to re-include a file if a parent
+ * directory of that file is excluded" (gitignore(5)). When the winning rule
+ * is a negation, it only re-includes if no ancestor directory is itself
+ * ignored — `build/` excludes the whole directory and git never descends
+ * into it, so `!build/important.md` under it is a no-op. In that case the
+ * rule that excludes the ancestor is reported: it is the one git obeys.
  */
 export function matchRule(rules, path, isDir = false) {
   let winner = null;
   for (const rule of rules) {
     if (ruleMatches(rule, path, isDir)) winner = rule;
   }
-  return winner && !winner.negated ? winner : null;
+  if (!winner) return null;
+  if (!winner.negated) return winner;
+  // Negation winner: check the ancestor directories (recursively — a
+  // directory re-included by a negation does not block its children).
+  for (const dir of ancestors(path)) {
+    const dirRule = matchRule(rules, dir, true);
+    if (dirRule) return dirRule; // excluded parent: git never descends here
+  }
+  return null;
 }

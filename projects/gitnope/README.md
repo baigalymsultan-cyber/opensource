@@ -79,7 +79,7 @@ Redundancy detection is deliberately conservative: a negation rule between the t
 |---|---|
 | `0` | no blocker findings (warnings are fine) |
 | `1` | at least one blocker — CI should fail |
-| `2` | usage error (no `.gitignore`, unknown option) |
+| `2` | usage error (no `.gitignore`, unknown option) or an unexpected internal error (message on stderr) |
 
 There is no `--fix` on purpose: ignore decisions belong to humans.
 
@@ -87,7 +87,11 @@ There is no `--fix` on purpose: ignore decisions belong to humans.
 
 - **Tracked files**: fast path runs `git ls-files -ci --exclude-standard` (git does the matching). If that fails, it falls back to `git ls-files` plus gitnope's own matcher; if git is unavailable, the tracked check is skipped with a note and the other findings still run.
 - **Matcher**: gitnope implements the practical subset of gitignore(5) — comments, negation (`!`), dir-only patterns (trailing `/`), anchoring (leading `/` or embedded `/`), `**`, `*`, `?`, character classes, backslash escapes, and last-match-wins resolution. A rule that names a directory also covers everything inside it, like git.
-- **Working tree scan**: recursive walk that skips `.git`.
+- **Working tree scan**: recursive walk that skips `.git`. Symlinks are never followed, but their paths are collected and keep matching patterns alive — a pattern that matches only a symlink is not reported as dead.
+
+### Negation under an excluded directory
+
+Git never descends into a directory excluded by a directory pattern like `build/`, so `!build/important.md` under it cannot re-include the file — git reports `build/important.md` as tracked-ignored anyway. gitnope reproduces this: a negation rule is honored only when no ancestor directory of the file is itself ignored.
 
 ## Development
 
