@@ -5,6 +5,23 @@
 
 const IV_LENGTH = 12;
 const DEFAULT_ITERATIONS = 250_000;
+// Accepted range for peer-supplied PBKDF2 iteration counts. A forged SALT
+// control message could otherwise force the receiver into an arbitrarily
+// expensive (or trivially cheap) key derivation.
+export const MIN_ITERATIONS = 100_000;
+export const MAX_ITERATIONS = 2_000_000;
+
+/** Validate an iteration count received over the wire. Out-of-range or
+ *  malformed values fall back to the default instead of being trusted.
+ *  The sender's own default (250_000) is inside the range, so legitimate
+ *  transfers never hit the fallback. */
+export function safeIterations(iterations, fallback = DEFAULT_ITERATIONS) {
+  if (typeof iterations !== 'number' || !Number.isInteger(iterations)
+    || iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
+    return fallback;
+  }
+  return iterations;
+}
 
 // WebCrypto: globalThis.crypto in browsers and Node 19+; on Node 18 it must be
 // pulled from node:crypto.

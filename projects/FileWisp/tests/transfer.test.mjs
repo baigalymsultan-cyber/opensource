@@ -169,3 +169,27 @@ test('ACK watchdog aborts with a stalled error and closes the channel when the r
   assert.equal(closed, true, 'transport closed on stall');
   assert.equal(sender.stopped, true);
 });
+
+test('receiver ignores forged SALT iteration counts (falls back to default)', async () => {
+  const bytes = new Uint8Array(30).map((_, i) => (i * 7) % 251);
+  const { A, B } = mockPair();
+  const file = fakeFile(bytes, 'forged.bin');
+  const sender = new SenderSession(A.channel, file, { password: 'pw', chunkSize: CHUNK });
+  const receiver = new ReceiverSession(B.channel, { password: 'pw' });
+  wireChannel(A.channel, sender);
+  wireChannel(B.channel, receiver);
+  // Sabotage the SALT message in transit: a huge iteration count must not
+  // be trusted by the receiver.
+  const origSend = A.channel.send;
+  A.channel.send = (data) => {
+    if (typeof data === 'string' && data.includes('"salt"')) {
+      const msg = JSON.parse(data);
+      msg.iterations = 1_000_000_000; // forged DoS value
+      data = JSON.stringify(msg);
+    }
+    origSend(data); // original mock delivery (converts binary to ArrayBuffer)
+  };
+  await sender.run(); // completes: receiver used the safe default instead
+  assert.ok(receiver.getFile(), 'file assembled despite forged iterations');
+  assert.equal(receiver.complete, true);
+});

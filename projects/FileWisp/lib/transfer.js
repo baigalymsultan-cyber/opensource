@@ -4,7 +4,7 @@
 //   plus events wired by the caller via .ondata / state callbacks.
 // This keeps the protocol logic testable without a real WebRTC stack.
 
-import { deriveKey, encryptRecord, decryptRecord, randomSalt } from './crypto.js';
+import { deriveKey, encryptRecord, decryptRecord, randomSalt, safeIterations } from './crypto.js';
 import { MSG, FRAME_KIND, frameChunk, parseFrame, parseControl } from './wire.js';
 import { ChunkAssembler } from './chunker.js';
 
@@ -201,7 +201,9 @@ export class ReceiverSession {
       if (!pwd) return; // no password available; sender fails on decrypt
       this.password = pwd;
       const salt = Uint8Array.from(atob(msg.saltB64), (c) => c.charCodeAt(0));
-      this.key = await deriveKey(pwd, salt, msg.iterations || 250000);
+      // Never trust the wire's iteration count blindly (forged SALT could
+      // make derivation arbitrarily expensive); out-of-range falls back.
+      this.key = await deriveKey(pwd, salt, safeIterations(msg.iterations));
     } else if (msg.t === MSG.MANIFEST) {
       this.assembler = new ChunkAssembler(msg.manifest);
     } else if (msg.t === MSG.DONE) {

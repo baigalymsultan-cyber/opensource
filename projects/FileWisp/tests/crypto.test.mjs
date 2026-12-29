@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveKey, encryptRecord, decryptRecord, sha256Hex, randomSalt } from '../lib/crypto.js';
+import { deriveKey, encryptRecord, decryptRecord, sha256Hex, randomSalt, safeIterations, MIN_ITERATIONS, MAX_ITERATIONS } from '../lib/crypto.js';
 
 test('encrypt/decrypt roundtrip', async () => {
   const salt = randomSalt();
@@ -56,4 +56,29 @@ test('randomSalt length and uniqueness', () => {
   const b = randomSalt(32);
   assert.equal(a.length, 32);
   assert.notDeepEqual([...a], [...b]);
+});
+
+test('safeIterations accepts in-range iteration counts unchanged', () => {
+  assert.equal(safeIterations(MIN_ITERATIONS), MIN_ITERATIONS);
+  assert.equal(safeIterations(250_000), 250_000);
+  assert.equal(safeIterations(MAX_ITERATIONS), MAX_ITERATIONS);
+});
+
+test('safeIterations falls back on forged or malformed iteration counts', () => {
+  const fallback = 250_000;
+  // DoS attempt: astronomically expensive derivation
+  assert.equal(safeIterations(1_000_000_000), fallback);
+  assert.equal(safeIterations(MAX_ITERATIONS + 1), fallback);
+  // Trivially cheap derivation (weakens the KDF)
+  assert.equal(safeIterations(MIN_ITERATIONS - 1), fallback);
+  assert.equal(safeIterations(1000), fallback);
+  // Malformed / missing
+  assert.equal(safeIterations(0), fallback);
+  assert.equal(safeIterations(-5), fallback);
+  assert.equal(safeIterations('999999'), fallback);
+  assert.equal(safeIterations(undefined), fallback);
+  assert.equal(safeIterations(NaN), fallback);
+  assert.equal(safeIterations(12.5), fallback);
+  // Custom fallback is honored
+  assert.equal(safeIterations(1000, 300_000), 300_000);
 });
