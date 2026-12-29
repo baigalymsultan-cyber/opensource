@@ -49,15 +49,16 @@ Omit the directory to validate the current one. Exit codes: `0` — no errors (w
 ## Tests
 
 ```bash
-npm test   # 54 tests: every rule on minimal fake skills, boundary values, self-validation of skilldoctor's own SKILL.md, CLI exit codes
+npm test   # 66 tests: every rule on minimal fake skills, boundary values, self-validation of skilldoctor's own SKILL.md, CLI exit codes
 ```
 
 ## Limitations
 
-- **YAML subset parser.** The front matter parser is deliberately minimal: top-level keys, nested maps, block lists (`- item`), inline lists (`[a, b]`), quoted and plain scalars, comments. It does not implement full YAML — anchors, multi-line scalars (`|`, `>`), flow maps, tags, or duplicate-key handling. A file a real YAML parser accepts may still be reported as invalid YAML; double-check such findings before acting on them.
+- **YAML subset parser.** The front matter parser is deliberately minimal: top-level keys, nested maps, block lists (`- item`), inline lists (`[a, b]`), quoted and plain scalars, comments. It does not implement full YAML — anchors, multi-line scalars (`|`, `>`), flow maps, tags, or duplicate-key handling. A file a real YAML parser accepts may still be reported as invalid YAML; double-check such findings before acting on them. Value scanning is quote-aware: a `#` starts a comment only outside quotes (a quoted `"value # not a comment"` keeps its `#`), and quoted values keep commas inside inline lists.
 - **The specification evolves.** Rules here reflect the Agent Skills docs as of December 2026 ([platform.claude.com](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview), [code.claude.com](https://code.claude.com/docs/en/skills)). Re-check the docs before relying on a rule — the validator may lag behind or ahead of a given implementation.
 - **"When to use" is a heuristic.** The description warning matches common phrasings ("use when", "useful", …); a description that states when to use the skill in other words may still trigger it.
-- **Link checking is file-existence only.** Links are verified against the skill directory's filesystem; external URLs are not fetched, and anchors are ignored.
+- **Reserved words are a warning, not an error.** The specification disallows the reserved words `anthropic`/`claude` in skill names, but the validator reports them as warnings for backward compatibility with existing skills that still validate elsewhere.
+- **Link checking is file-existence only.** Links are verified against the skill directory's filesystem; external URLs are not fetched, and anchors are ignored. `file://` links are reported as info ("external link") and not checked; links starting with `../` are reported as info ("escapes the skill directory") and not checked either.
 
 ## License
 
