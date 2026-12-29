@@ -109,12 +109,27 @@ The YAML parser is a **compact, hand-written subset**, not a full YAML 1.2 imple
 - inline flow collections: `[a, b]`, `{k: v}`
 - line comments
 
-**Not supported:** block scalars (`|`, `>`), anchors/aliases (`&`, `*`), multi-document streams (`---`), tags, merge keys, tab indentation, quoted strings containing `: ` outside quotes in keys, flow collections spanning multiple lines. If you need full YAML, convert with a complete parser first, then feed JSON here.
+**Not supported:** block scalars (`|`, `>`), anchors/aliases (`&`, `*`), multi-document streams (`---`), tags, merge keys, tab indentation (rejected with an error), keys containing colons, flow collections spanning multiple lines. Comments (`#` to end of line) are stripped before parsing. If you need full YAML, convert with a complete parser first, then feed JSON here.
+
+## CSV / TSV details
+
+- The first row is always the header; data starts on row two.
+- Quoting follows RFC 4180: fields containing the delimiter, quotes, or newlines are wrapped in `"`, embedded quotes are doubled (`""`).
+- A quote is only recognized at the start of a field; a quote in the middle of a value is literal.
+- Trailing blank lines are dropped; fully empty input yields no rows.
+
+## Examples
+
+The `examples/` directory holds three input/output pairs, and the test suite runs each one through the converter and asserts byte-exact output — the examples cannot drift from the code:
+
+- `people.input.json` → CSV (`people.expected.csv`)
+- `notes.input.yaml` → JSON (`notes.expected.json`)
+- `records.input.ndjson` → Markdown table (`records.expected.md`) — shows the flattening rules above
 
 ## Development
 
 ```sh
-npm test          # 22 test cases (node:test) — CSV escaping, NDJSON, YAML subset, flattening
+npm test          # 26 test cases (node:test) — CSV escaping, NDJSON, YAML subset, flattening, examples
 npm run build     # node build.mjs — inline app-core.js into dist/index.html
 npm run verify    # build + fail if dist/index.html is stale
 ```
