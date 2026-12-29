@@ -10,6 +10,7 @@ import {
 
 const JS = styleForFile('a.js');
 const PY = styleForFile('a.py');
+const MD = styleForFile('a.md');
 
 test('default markers are TODO, FIXME, HACK, XXX', () => {
   assert.deepEqual(DEFAULT_MARKERS, ['TODO', 'FIXME', 'HACK', 'XXX']);
@@ -142,4 +143,60 @@ test('markerRegex is stable for repeated construction', () => {
   const b = markerRegex(['TODO']);
   assert.equal(a.test('TODO'), true);
   assert.equal(b.test('TODO'), true);
+});
+
+// ---------- apostrophes and prose formats (review blockers) ----------
+
+test("apostrophe in a comment does not hide the marker ('// don't: TODO fix')", () => {
+  assert.deepEqual(scanLine("// don't: TODO fix", ['TODO'], JS), [{ marker: 'TODO', column: 11 }]);
+});
+
+test('apostrophe in a markdown line does not hide the marker', () => {
+  assert.deepEqual(scanLine("Don't forget the TODO list", ['TODO'], MD), [{ marker: 'TODO', column: 18 }]);
+});
+
+test('apostrophe in a yaml value does not hide a later # comment marker', () => {
+  assert.deepEqual(scanLine("desc: don't # TODO fix", ['TODO'], styleForFile('a.yml')), [
+    { marker: 'TODO', column: 15 },
+  ]);
+});
+
+test("an apostrophe between word characters doesn't open a string", () => {
+  assert.deepEqual(scanLine("x = 1 # it's a TODO here", ['TODO'], PY), [{ marker: 'TODO', column: 16 }]);
+});
+
+test('a closed single-quoted string still hides its marker', () => {
+  assert.deepEqual(scanLine("const s = 'TODO later';", ['TODO'], JS), []);
+});
+
+test('unterminated single quote does not swallow a later comment marker', () => {
+  assert.deepEqual(scanLine("const s = 'x; // TODO real", ['TODO'], JS), [{ marker: 'TODO', column: 18 }]);
+});
+
+test('unterminated double quote does not swallow a later comment marker', () => {
+  assert.deepEqual(scanLine('const s = "x; // TODO real', ['TODO'], JS), [{ marker: 'TODO', column: 18 }]);
+});
+
+test('markdown marker without a bullet is a finding (prose is debt)', () => {
+  assert.deepEqual(scanLine('plain TODO line', ['TODO'], MD), [{ marker: 'TODO', column: 7 }]);
+});
+
+test('txt file treats every marker occurrence as a finding', () => {
+  assert.deepEqual(scanLine("Don't TODO now", ['TODO'], styleForFile('a.txt')), [
+    { marker: 'TODO', column: 7 },
+  ]);
+});
+
+test('bare marker at column 1 of a code line is not a finding', () => {
+  assert.deepEqual(scanLine('TODO: fix this', ['TODO'], JS), []);
+  assert.deepEqual(scanLine('TODO=true;', ['TODO'], JS), []);
+});
+
+test('comment-continuation bullet marker in code is still a finding', () => {
+  assert.deepEqual(scanLine('* TODO mid', ['TODO'], JS), [{ marker: 'TODO', column: 3 }]);
+});
+
+test('an empty or whitespace marker is rejected loudly', () => {
+  assert.throws(() => markerRegex(['']), /non-empty/);
+  assert.throws(() => scanLine('// TODO x', ['  '], JS), /non-empty/);
 });
