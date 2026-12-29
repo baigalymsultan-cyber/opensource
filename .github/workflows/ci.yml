@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      # Run every project/skill that declares its own test script.
+      - name: Run all test suites
+        run: |
+          failed=0
+          for pkg in $(git ls-files 'projects/*/package.json' 'skills/*/package.json'); do
+            dir=$(dirname "$pkg")
+            if node -e "const p=require('./$pkg'); process.exit(p.scripts && p.scripts.test ? 0 : 1)" 2>/dev/null; then
+              echo "::group::tests: $dir"
+              (cd "$dir" && npm test) || failed=1
+              echo "::endgroup::"
+            fi
+          done
+          exit $failed
