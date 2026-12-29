@@ -1,0 +1,11 @@
+{
+  "name": "skilldoctor",
+  "version": "0.1.0",
+  "description": "Agent skill + zero-dependency CLI that validates SKILL.md skill directories against the portable Agent Skills specification",
+  "type": "module",
+  "license": "MIT",
+  "author": "Sultan Baigalym",
+  "bin": { "skilldoctor": "scripts/validate.mjs" },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test", "validate": "node scripts/validate.mjs" }
+}
