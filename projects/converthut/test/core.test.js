@@ -221,6 +221,66 @@ test('YAML roundtrip: keys with leading apostrophes survive', () => {
   assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
 });
 
+// Regression: nested sequences lost their first line in the emitter's probe
+// branch ([[1,2],[3]] emitted "-\n  - 2\n-\n" and roundtripped as [[2],null]).
+test('YAML roundtrip: nested arrays of scalars survive', () => {
+  for (const data of [
+    [[1, 2], [3]],
+    [[1, 2], [3, 4]],
+    [1, [2, 3]],
+    [{ a: 1 }, [2, 3]],
+    [['a b'], [null]],
+    [[[1]]],
+    [[], [1]],
+  ]) {
+    assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data, JSON.stringify(data));
+  }
+  // Nested sequences stay in block style: a lone dash, then the child's lines.
+  assert.match(AppCore.serializeYAML([[1, 2], [3]]), /^-\n  - 1\n  - 2\n-\n  - 3\n$/);
+});
+
+// Regression: the emitter's dash-line guard tested the padded probe line
+// ("/^['"]/" never matched "  - ..."), so it was dead code. The guard now
+// inlines only mapping starts ("- key: v"); sequences stay block-style.
+test('YAML roundtrip: dash-line inlining applies only to mapping starts', () => {
+  assert.match(AppCore.serializeYAML([{ a: 1 }, [2, 3]]), /- a: 1/);
+  assert.doesNotMatch(AppCore.serializeYAML([[1], [2]]), /^- -/);
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML([{ a: 1 }, [2, 3]])), [{ a: 1 }, [2, 3]]);
+});
+
+// Regression: "- 'a: b'" was re-injected as a mapping start, so a quoted
+// scalar containing ": " inside an array came back as an object.
+test('YAML roundtrip: quoted scalars with colons stay scalars in arrays', () => {
+  const data = ['a: b', "it's: fine", 'plain'];
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
+});
+
+// Regression: strings that YAML 1.1 parsers coerce (yes/no/on/off, signed
+// and leading-zero numbers) must travel quoted, or other readers corrupt them.
+test('YAML roundtrip: YAML 1.1 boolean-like and number-like strings are quoted', () => {
+  const data = ['yes', 'no', 'on', 'off', 'y', 'n', 'Yes', 'NO', 'true', 'false', 'null',
+    '01', '1.5', '+2', '1e5', 'lead'];
+  const round = AppCore.parseYAML(AppCore.serializeYAML(data));
+  assert.deepStrictEqual(round, data);
+  for (const s of ['yes', 'no', 'on', 'off', '01', '1.5', '+2', '1e5']) {
+    const out = AppCore.serializeYAML([s]);
+    assert.ok(out.includes("- '" + s + "'\n"), 'expected quoted ' + JSON.stringify(s) + ' in ' + JSON.stringify(out));
+  }
+  // Plain strings without a special meaning stay unquoted.
+  assert.match(AppCore.serializeYAML(['lead']), /- lead\n/);
+});
+
+// Special YAML characters keep their quoting: colons, hashes, dashes,
+// leading/trailing whitespace, tildes and empty strings.
+test('YAML roundtrip: strings with YAML special characters are quoted', () => {
+  const data = ['a: b', '#c', '-d', ' x', 'x ', '~', ''];
+  assert.deepStrictEqual(AppCore.parseYAML(AppCore.serializeYAML(data)), data);
+  assert.match(AppCore.serializeYAML(['a: b']), /- 'a: b'\n/);
+  assert.match(AppCore.serializeYAML(['#c']), /- '#c'\n/);
+  assert.match(AppCore.serializeYAML(['-d']), /- '-d'\n/);
+  assert.match(AppCore.serializeYAML([' x']), /- ' x'\n/);
+});
+
 // ---- NDJSON edge cases ----
 
 test('parseNDJSON tolerates trailing newline and CRLF line endings', () => {
