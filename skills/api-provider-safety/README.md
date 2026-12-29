@@ -8,6 +8,18 @@ production connector rules; no vendor specifics, no secrets.
 ## Contents
 
 - `SKILL.md` — hard rules, triage order, worked example.
+- `scripts/validate_triage.mjs` — validates the skill artifacts: the six
+  triage steps in order (scoped to the "Error triage" section), the credential
+  hygiene hard rules, and the worked example. Exit 0/1/2.
+- `tests/` — 8 node:test cases over the validator, including reorder and drop
+  mutations of the contract.
+
+## Try it
+
+```bash
+node scripts/validate_triage.mjs SKILL.md   # OK
+node --test tests/
+```
 
 ## Adoption
 

@@ -11,7 +11,7 @@ Practical, dependency-light developer tools and reusable agent skills. Every pro
 | [FileWisp](projects/FileWisp/) | Browser-to-browser file transfer over WebRTC. No accounts, no storage, no traces. Optional password (AES-256-GCM), QR/link pairing, per-chunk SHA-256 integrity. | Web app (static) | 32 |
 | [converthut](projects/converthut/) | Offline single-file browser converter: JSON / NDJSON / CSV / TSV / YAML-subset. Nothing leaves the tab. | Web app (single file) | 22 |
 | [envetch](projects/envetch/) | CLI that scans source/config files and generates a safe `.env.example` with placeholder values — never copies real secrets. | CLI (Node ≥18) | 15 |
-| [prepubcheck](skills/prepubcheck/) | Agent skill + CLI that audits a repository before publication: likely secrets, hygiene gaps, missing README/LICENSE/CI essentials. | Agent skill + CLI | 14 |
+| [prepubcheck](skills/prepubcheck/) | Agent skill + CLI that audits a repository before publication: likely secrets, hygiene gaps, missing README/LICENSE/CI essentials. | Agent skill + CLI | 24 |
 
 ## Skills
 

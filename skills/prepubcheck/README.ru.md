@@ -12,6 +12,13 @@
 - Гигиена репозитория: отсутствие LICENSE или не-MIT лицензия, отсутствие README или секций Install/Usage, отсутствие CI в `.github/workflows`, отсутствие `.gitignore` при наличии `node_modules`/`.env`, а также `.env`-файлы, которые не игнорирует существующий `.gitignore`.
 - Отчётность: счётчик TODO/FIXME/HACK, файлы-кандидаты на удаление (`*.log`, `*.tmp`, `*.bak`, `.DS_Store`), файлы больше 1 МБ, персональные email и абсолютные домашние пути в исходниках.
 
+## Содержимое
+
+- `SKILL.md` — инструкции, которых придерживается AI-агент при применении скилла.
+- `scripts/audit.mjs` — CLI аудита (без зависимостей).
+- `tests/` — 24 node:test кейса над движком аудита и его фикстурами.
+- `SECURITY.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE` — community-файлы.
+
 ## Установка
 
 Без зависимостей и без установки. Требуется Node >= 18. Инструмент живёт в монорепозитории [`baigalymsultan-cyber/opensource`](https://github.com/baigalymsultan-cyber/opensource), в каталоге `skills/prepubcheck/`:
