@@ -68,16 +68,24 @@ export function buildFindings(report) {
       });
     }
 
-    // Ambiguous text: manual review, never a guess.
+    // Ambiguous or modified text: manual review, never a guess.
     for (const file of licenseFiles) {
-      if (file.status !== 'ambiguous') continue;
-      const candidates = file.topCandidates.map((c) => c.id).join(', ');
-      findings.push({
-        severity: 'error',
-        type: 'ambiguous-license',
-        project: project.path,
-        message: `${file.file}: ambiguous license text: manual review required${candidates ? ` (closest: ${candidates})` : ''}`,
-      });
+      if (file.status === 'ambiguous') {
+        const candidates = file.topCandidates.map((c) => c.id).join(', ');
+        findings.push({
+          severity: 'error',
+          type: 'ambiguous-license',
+          project: project.path,
+          message: `${file.file}: ambiguous license text: manual review required${candidates ? ` (closest: ${candidates})` : ''}`,
+        });
+      } else if (file.status === 'modified') {
+        findings.push({
+          severity: 'error',
+          type: 'modified-license',
+          project: project.path,
+          message: `${file.file}: ${file.reason ?? 'modified license text: manual review required'}`,
+        });
+      }
     }
 
     // SPDX headers vs detected license file. Headers may carry minimal

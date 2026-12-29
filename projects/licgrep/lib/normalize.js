@@ -91,12 +91,15 @@ export function canonicalSpdxId(id) {
 export function spdxExpressionIds(expression) {
   if (typeof expression !== 'string') return [];
   const withoutParens = expression.replace(/[()]/g, ' ');
-  if (!/\bor\b/i.test(withoutParens)) {
+  // The SPDX OR operator is whitespace-delimited. Requiring surrounding
+  // spaces keeps hyphenated ids like "GPL-2.0-or-later" intact — their
+  // "-or-" has word boundaries but no whitespace.
+  if (!/\s+OR\s+/i.test(withoutParens)) {
     const single = withoutParens.trim();
     return single ? [single] : [];
   }
   return withoutParens
-    .split(/\bOR\b/i)
+    .split(/\s+OR\s+/i)
     .map((part) => {
       const match = part.match(SPDX_ID_RE);
       return match ? match[0] : '';
