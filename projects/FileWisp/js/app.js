@@ -3,6 +3,7 @@
 
 import { detectLang, t } from '../lib/i18n.js';
 import { SenderSession, ReceiverSession, wireChannel, incomingConnectionDecision, SESSION_STATE } from '../lib/transfer.js';
+import { parseIceConfig, iceParamFromSearch } from '../lib/ice.js';
 
 const PEERJS_CDN_OK = typeof Peer !== 'undefined';
 const state = {
@@ -12,6 +13,25 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
+/** Optional STUN/TURN servers from the `?ice=` query parameter (self-host
+ *  guide in README). Off by default: without the parameter the PeerJS
+ *  defaults (public STUN) are used. A malformed parameter is reported and
+ *  ignored rather than breaking the transfer. */
+function loadIceServers() {
+  const raw = iceParamFromSearch(location.search);
+  if (raw == null) return [];
+  try {
+    return parseIceConfig(raw);
+  } catch (e) {
+    console.warn('FileWisp: ignoring malformed ?ice= parameter:', e.message);
+    return [];
+  }
+}
+
+function peerOptions(iceServers) {
+  return iceServers.length > 0 ? { config: { iceServers } } : {};
+}
 
 function applyLang() {
   document.documentElement.lang = state.lang;
@@ -92,12 +112,18 @@ async function createLink() {
     return;
   }
   const password = $('password').value;
-  const peer = new Peer();
+  const iceServers = loadIceServers();
+  const peer = new Peer(peerOptions(iceServers));
   setStatus('waitingReceiver');
   $('qr').innerHTML = '';
 
   peer.on('open', (id) => {
-    const url = `${location.origin}${location.pathname}#${id}`;
+    // Carry the sender's ICE config into the link so the receiver connects
+    // through the same relays. Note: TURN credentials then travel in the
+    // link itself — see the README self-hosting guide.
+    const rawIce = iceParamFromSearch(location.search);
+    const qs = rawIce ? `?ice=${encodeURIComponent(rawIce)}` : '';
+    const url = `${location.origin}${location.pathname}${qs}#${id}`;
     $('share-link').textContent = url;
     renderQr(url, 'qr');
     show('share-panel');
@@ -183,7 +209,8 @@ async function receiveFlow() {
     },
   });
   window.__filewispReceiver = receiver; // for debugging
-  const peer = new Peer();
+  const iceServers = loadIceServers();
+  const peer = new Peer(peerOptions(iceServers));
   peer.on('open', () => {
     const conn = peer.connect(peerId, { reliable: true });
     conn.on('open', () => {
