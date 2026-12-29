@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,9 +42,9 @@ const sev = (findings, s) => findings.filter((f) => f.severity === s);
 const errors = (findings) => sev(findings, 'error');
 const warns = (findings) => sev(findings, 'warn');
 
-function runCli(args) {
+function runCli(args, cliPath = CLI) {
   try {
-    const stdout = execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+    const stdout = execFileSync(process.execPath, [cliPath, ...args], { encoding: 'utf8' });
     return { code: 0, stdout };
   } catch (err) {
     return { code: err.status, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
@@ -184,11 +184,14 @@ test('XML tag in name: error', () => {
   assert.ok(errors(f).some((x) => x.field === 'name' && /XML tags/.test(x.message)));
 });
 
-test('reserved word claude-xyz: warn, not error', () => {
+test('reserved word claude-xyz: warn, not error, cites the spec', () => {
   const dir = makeSkill({ name: 'claude-xyz', files: { 'SKILL.md': GOOD_MD.replace('name: fake-skill', 'name: claude-xyz') } });
   const f = validateSkill(dir);
   assert.equal(errors(f).length, 0);
-  assert.ok(warns(f).some((x) => x.field === 'name' && /reserved word "claude"/.test(x.message)));
+  const w = warns(f).find((x) => x.field === 'name' && /reserved word "claude"/.test(x.message));
+  assert.ok(w);
+  assert.match(w.message, /specification disallows reserved words/);
+  assert.match(w.message, /backward compatibility/);
 });
 
 test('name/directory mismatch: error', () => {
@@ -274,6 +277,22 @@ test('compatibility 500 chars: ok; 501 chars: error', () => {
   assert.ok(errors(f).some((x) => /at most 500 characters \(got 501\)/.test(x.message)));
 });
 
+test('compatibility as a list: error (must be a string)', () => {
+  const md = '---\nname: fake-skill\ndescription: x. Use when needed.\ncompatibility: [node, python]\n---\n';
+  const f = validateSkill(makeSkill({ files: { 'SKILL.md': md } }));
+  const e = errors(f).find((x) => x.field === 'compatibility');
+  assert.ok(e);
+  assert.match(e.message, /must be a string \(got list\)/);
+});
+
+test('compatibility as a nested map: error (must be a string)', () => {
+  const md = '---\nname: fake-skill\ndescription: x. Use when needed.\ncompatibility:\n  node: 18\n---\n';
+  const f = validateSkill(makeSkill({ files: { 'SKILL.md': md } }));
+  const e = errors(f).find((x) => x.field === 'compatibility');
+  assert.ok(e);
+  assert.match(e.message, /must be a string \(got object\)/);
+});
+
 // ---------------------------------------------------------------------------
 // Structure
 // ---------------------------------------------------------------------------
@@ -306,6 +325,38 @@ test('link with backslash path: warn', () => {
 test('http and anchor links are not checked against the filesystem', () => {
   const md = GOOD_MD + '[site](https://example.com) [anchor](#section)\n';
   assert.deepEqual(validateSkill(makeSkill({ files: { 'SKILL.md': md } })), []);
+});
+
+test('file:// link: info "external link", no error', () => {
+  const md = GOOD_MD + 'See [local copy](file:///absolute/path/notes.md).\n';
+  const f = validateSkill(makeSkill({ files: { 'SKILL.md': md } }));
+  assert.equal(errors(f).length, 0);
+  const info = sev(f, 'info').find((x) => /external link/.test(x.message));
+  assert.ok(info);
+  assert.match(info.message, /file:\/\/\/absolute\/path\/notes\.md/);
+});
+
+test('CLI --json: file:// link surfaces as info "external link" and exits 0', () => {
+  const md = GOOD_MD + '[local copy](file:///absolute/path/notes.md)\n';
+  const dir = makeSkill({ files: { 'SKILL.md': md } });
+  const r = runCli([dir, '--json']);
+  assert.equal(r.code, 0);
+  const j = JSON.parse(r.stdout);
+  assert.equal(j.summary.errors, 0);
+  assert.ok(j.findings.some((x) => x.severity === 'info' && /external link/.test(x.message)));
+});
+
+test('parent-directory link: info "escapes the skill directory", no error', () => {
+  const base = mkdtempSync(join(tmpdir(), `skilldoctor-escape-${++seq}-`));
+  const dir = join(base, 'fake-skill');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'SKILL.md'), GOOD_MD + 'See [up](../outside.md).\n');
+  writeFileSync(join(base, 'outside.md'), 'exists outside the skill\n');
+  const f = validateSkill(dir);
+  assert.equal(errors(f).length, 0);
+  const info = sev(f, 'info').find((x) => /escapes the skill directory/.test(x.message));
+  assert.ok(info);
+  assert.match(info.message, /\.\.\/outside\.md/);
 });
 
 test('SKILL.md over 500 lines: warn', () => {
@@ -358,6 +409,39 @@ test('parser: unterminated inline list is an error', () => {
 test('parser: list item at top level is an error', () => {
   const { errors: errs } = parseYamlSubset('- stray\n');
   assert.ok(errs.length > 0);
+});
+
+test('parser: quote-aware values — commas and # inside quotes survive, comments outside are stripped', () => {
+  const { data, errors: errs } = parseYamlSubset([
+    'description: a, b',
+    'note: "value # not a comment"',
+    "single: 'x # y'",
+    'plain: value # trailing comment',
+    'after: "closed" # comment',
+    'inline: ["a, b", c]',
+  ].join('\n'));
+  assert.deepEqual(errs, []);
+  assert.equal(data.description, 'a, b');
+  assert.equal(data.note, 'value # not a comment');
+  assert.equal(data.single, 'x # y');
+  assert.equal(data.plain, 'value');
+  assert.equal(data.after, 'closed');
+  assert.deepEqual(data.inline, ['a, b', 'c']);
+});
+
+test('parser: unquoted trailing comment is stripped like YAML does', () => {
+  const { data } = parseYamlSubset('note: value # not a comment\n');
+  assert.equal(data.note, 'value');
+});
+
+test('parser: unterminated quote is still an error', () => {
+  const { errors: errs } = parseYamlSubset('note: "open value\n');
+  assert.ok(errs.some((e) => /unterminated quote/.test(e.message)));
+});
+
+test('description containing commas parses as one value', () => {
+  const md = '---\nname: fake-skill\ndescription: "Reviews a, b and c. Use when needed."\n---\n';
+  assert.deepEqual(validateSkill(makeSkill({ files: { 'SKILL.md': md } })), []);
 });
 
 test('parseFrontMatter: splits data and body with correct body line offset', () => {
@@ -465,4 +549,35 @@ test('CLI: extra positional argument exits 2', () => {
 test('CLI: validating skilldoctor own directory via CLI exits 0', () => {
   const r = runCli([OWN_DIR]);
   assert.equal(r.code, 0);
+});
+
+// ---------------------------------------------------------------------------
+// CLI: symlinked installs and paths with spaces (silent no-op blocker)
+// ---------------------------------------------------------------------------
+
+test('CLI: works through a symlink to the script (npm link simulation)', () => {
+  const link = join(mkdtempSync(join(tmpdir(), `skilldoctor-link-${++seq}-`)), 'skilldoctor');
+  symlinkSync(CLI, link);
+  const r = runCli([makeSkill()], link);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /0 error\(s\), 0 warning\(s\), 0 info/);
+});
+
+test('CLI: skill directory path with a space validates cleanly', () => {
+  const base = mkdtempSync(join(tmpdir(), `skilldoctor-space-${++seq}-`));
+  const dir = join(base, 'with space', 'fake-skill');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), GOOD_MD);
+  const r = runCli([dir]);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /0 error\(s\), 0 warning\(s\), 0 info/);
+});
+
+test('CLI: symlinked skill directory validates under the real directory name', () => {
+  const dir = makeSkill();
+  const link = join(mkdtempSync(join(tmpdir(), `skilldoctor-dirlink-${++seq}-`)), 'linked-skill');
+  symlinkSync(dir, link);
+  const r = runCli([link]);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /0 error\(s\), 0 warning\(s\), 0 info/);
 });

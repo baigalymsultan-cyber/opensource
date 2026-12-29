@@ -6,8 +6,9 @@
 // and https://code.claude.com/docs/en/skills (verified 2026-12). The spec evolves —
 // re-check the docs before relying on a rule added here.
 
-import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { join, basename, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORTABLE_FIELDS = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools']);
 const RESOURCE_DIRS = new Set(['scripts', 'references', 'assets']);
@@ -18,6 +19,56 @@ const SOFT_LINE_LIMIT = 500;
 // Heuristic: the spec asks descriptions to state *when* an agent should use the skill.
 const WHEN_TO_USE_RE = /\b(use (this|it|when)|useful|when (to|you) use|when to use)\b/i;
 const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
+
+// ---------------------------------------------------------------------------
+// Quote-aware scanning helpers. Quotes are `'` or `"`; inside quotes, `,` and
+// ` #` are literal characters — this is what keeps `"a, b"` in one piece and
+// preserves `#` inside quoted values.
+// ---------------------------------------------------------------------------
+
+// Returns the index where a YAML comment starts (a `#` outside quotes, at the
+// start of the value or preceded by whitespace), or -1 if there is none.
+function commentStart(raw) {
+  let quote = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || /\s/.test(raw[i - 1]))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+// Drops a trailing YAML comment from a raw value. A `#` inside quotes stays,
+// so `note: "value # not a comment"` survives intact.
+function stripTrailingComment(raw) {
+  const i = commentStart(raw);
+  return (i === -1 ? raw : raw.slice(0, i)).trim();
+}
+
+// Splits the inside of an inline list on commas that sit outside quotes.
+function splitInlineListItems(raw) {
+  const items = [];
+  let quote = null;
+  let start = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ',') {
+      items.push(raw.slice(start, i));
+      start = i + 1;
+    }
+  }
+  items.push(raw.slice(start));
+  return items;
+}
 
 // ---------------------------------------------------------------------------
 // YAML subset parser: top-level keys, nested maps (indentation), block lists
@@ -31,17 +82,13 @@ export function parseYamlSubset(text) {
   let pos = 0;
 
   const scalar = (raw, lineNo) => {
-    const s = raw.trim();
-    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-      if (s.length < 2) {
+    const s = stripTrailingComment(raw);
+    if (s.startsWith('"') || s.startsWith("'")) {
+      if (s.length < 2 || !s.endsWith(s[0])) {
         errors.push({ line: lineNo, message: 'unterminated quote' });
         return s;
       }
       return s.slice(1, -1);
-    }
-    if (s.startsWith('"') || s.startsWith("'")) {
-      errors.push({ line: lineNo, message: 'unterminated quote' });
-      return s;
     }
     return s;
   };
@@ -80,7 +127,7 @@ export function parseYamlSubset(text) {
         pos++;
         continue;
       }
-      const rest = t.slice(ci + 1).trim();
+      const rest = stripTrailingComment(t.slice(ci + 1));
       pos++;
       if (rest === '') {
         const next = nextContent();
@@ -97,7 +144,7 @@ export function parseYamlSubset(text) {
         if (!rest.endsWith(']')) {
           errors.push({ line: lineNo, message: 'unterminated inline list' });
         } else {
-          map[key] = rest.slice(1, -1).split(',').map((s) => scalar(s, lineNo)).filter((s) => s !== '');
+          map[key] = splitInlineListItems(rest.slice(1, -1)).map((s) => scalar(s, lineNo)).filter((s) => s !== '');
         }
       } else {
         map[key] = scalar(rest, lineNo);
@@ -216,7 +263,7 @@ export function validateSkill(dir) {
     }
     for (const word of RESERVED_NAME_WORDS) {
       if (name.toLowerCase().includes(word)) {
-        add('warn', 'SKILL.md', `"name" uses the reserved word "${word}" — reserved words may be rejected by some implementations`, { field: 'name' });
+        add('warn', 'SKILL.md', `"name" uses the reserved word "${word}" — the specification disallows reserved words in skill names; reported as a warning (not an error) for backward compatibility with existing skills, but stricter implementations may reject them`, { field: 'name' });
       }
     }
     if (name !== dirName) {
@@ -243,8 +290,13 @@ export function validateSkill(dir) {
   }
 
   // --- compatibility ---
-  if (data.compatibility !== undefined && typeof data.compatibility === 'string' && data.compatibility.length > 500) {
-    add('error', 'SKILL.md', `"compatibility" must be at most 500 characters (got ${data.compatibility.length})`, { field: 'compatibility' });
+  const compatibility = data.compatibility;
+  if (compatibility !== undefined && compatibility !== null) {
+    if (typeof compatibility !== 'string') {
+      add('error', 'SKILL.md', `"compatibility" must be a string (got ${Array.isArray(compatibility) ? 'list' : typeof compatibility})`, { field: 'compatibility' });
+    } else if (compatibility.length > 500) {
+      add('error', 'SKILL.md', `"compatibility" must be at most 500 characters (got ${compatibility.length})`, { field: 'compatibility' });
+    }
   }
 
   // --- portable field allowlist ---
@@ -274,7 +326,20 @@ export function validateSkill(dir) {
       if (target.includes('\\')) {
         add('warn', 'SKILL.md', `link "${target}" uses a backslash — paths must use forward slashes`, { line: fm.bodyStartLine + offset - 1 });
       }
-      const fsPath = join(dir, clean.replaceAll('\\', '/'));
+      // file:// URLs name a location outside the directory check — report and
+      // skip instead of treating the URL as a relative path and failing it.
+      if (/^file:/i.test(target)) {
+        add('info', 'SKILL.md', `link "${target}" is an external link (file:// URL) — file existence is not checked`, { line: fm.bodyStartLine + offset - 1 });
+        continue;
+      }
+      const normalized = clean.replaceAll('\\', '/');
+      // A link into the parent directory is not portable — the skill is meant
+      // to be self-contained; report it instead of silently passing or failing.
+      if (normalized === '..' || normalized.startsWith('../')) {
+        add('info', 'SKILL.md', `link "${target}" escapes the skill directory — keep links inside the skill; existence is not checked`, { line: fm.bodyStartLine + offset - 1 });
+        continue;
+      }
+      const fsPath = join(dir, normalized);
       if (!existsSync(fsPath) || !statSync(fsPath).isFile()) {
         add('error', 'SKILL.md', `link target "${clean}" does not exist in the skill directory`, { line: fm.bodyStartLine + offset - 1 });
       }
@@ -367,7 +432,10 @@ function main(argv) {
   dir = dir ?? '.';
 
   try {
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    // Resolve the target through the filesystem so validation (including the
+    // name/directory match) sees the real directory, not a symlink's name.
+    dir = realpathSync(dir);
+    if (!statSync(dir).isDirectory()) {
       console.error(`skilldoctor: not a directory: ${dir}`);
       return 2;
     }
@@ -397,6 +465,17 @@ function main(argv) {
 }
 
 // Run as CLI only when executed directly (tests import the functions above).
-if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.url.replace(/^file:\/\//, ''))) {
+// Both sides are resolved through realpathSync: argv[1] may be an npm link /
+// bin symlink, and import.meta.url is percent-encoded — a plain string
+// compare silently no-ops there (exit 0 with a "clean" report), which is
+// exactly the bug this guard must prevent.
+const invokedAs = (() => {
+  try {
+    return process.argv[1] ? realpathSync(process.argv[1]) : null;
+  } catch {
+    return null; // argv[1] does not resolve — it cannot be this script
+  }
+})();
+if (invokedAs !== null && invokedAs === realpathSync(fileURLToPath(import.meta.url))) {
   process.exitCode = main(process.argv.slice(2));
 }
