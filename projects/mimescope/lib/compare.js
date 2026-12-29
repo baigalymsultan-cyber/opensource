@@ -41,6 +41,8 @@ export function extensionOf(filePath) {
 export function compareExt(detectedExt, filePath) {
   const actual = extensionOf(filePath);
   if (!actual) return { actual: null, mismatch: false };
+  // A file we cannot identify (detected === null) never mismatches.
+  if (detectedExt === null) return { actual, mismatch: false };
   if (detectedExt === actual) return { actual, mismatch: false };
   if ((ALIASES.get(actual) || [actual]).includes(detectedExt)) {
     return { actual, mismatch: false };

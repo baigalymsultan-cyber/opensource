@@ -160,6 +160,13 @@ test('files without or with unknown extensions never mismatch', () => {
   assert.deepEqual(compareExt('exe', 'unknown.xyz'), { actual: 'xyz', mismatch: true });
 });
 
+// Regression: an unrecognized signature next to a known extension must not
+// count as a mismatch (this crashed renderHuman before the null guard).
+test('null detection next to a known extension never mismatches', () => {
+  assert.deepEqual(compareExt(null, 'README.md'), { actual: 'md', mismatch: false });
+  assert.deepEqual(compareExt(null, 'photo.png'), { actual: 'png', mismatch: false });
+});
+
 test('--all walks nested directories and skips .git', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mimescope-test-'));
   try {
