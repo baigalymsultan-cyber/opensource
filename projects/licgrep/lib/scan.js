@@ -52,6 +52,19 @@ function readTextFileSafe(absPath, maxBytes, skipped, relFile) {
 }
 
 /**
+ * A directory is a project when it carries a package.json or a license file
+ * (LICENSE/COPYING family). A NOTICE file alone is an attachment of some
+ * nearby project, not a project of its own — treating it as one would
+ * report a phantom "missing license" error for a subdirectory that merely
+ * holds a NOTICE.
+ * @param {{licenseFiles: string[], noticeFiles: string[], hasPackageJson: boolean}} facts
+ * @returns {boolean}
+ */
+function isProjectDir(facts) {
+  return facts.hasPackageJson || facts.licenseFiles.length > 0;
+}
+
+/**
  * Walk the tree once, collecting per-directory facts.
  * @param {string} absRoot
  * @param {string} relDir
@@ -77,7 +90,7 @@ function collectDirFacts(absRoot, relDir, out) {
     else if (LICENSE_FILE_RE.test(entry.name)) facts.licenseFiles.push(entry.name);
     else if (entry.name === 'package.json') facts.hasPackageJson = true;
   }
-  if (facts.licenseFiles.length || facts.noticeFiles.length || facts.hasPackageJson) {
+  if (isProjectDir(facts)) {
     out.set(relDir, facts);
   }
   return out;
