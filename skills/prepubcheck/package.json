@@ -1,0 +1,11 @@
+{
+  "name": "prepubcheck",
+  "version": "0.1.0",
+  "description": "Agent skill + zero-dependency CLI to audit a repository before public publication",
+  "type": "module",
+  "license": "MIT",
+  "author": "Sultan Baigalym",
+  "bin": { "prepubcheck": "scripts/audit.mjs" },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test tests/", "audit": "node scripts/audit.mjs" }
+}
