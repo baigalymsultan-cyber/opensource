@@ -25,7 +25,8 @@ Options:
   --max-age <days>    flag markers older than <days> (needs git blame;
                       outside a git repo the rule is skipped with a note)
   --strict            raise warnings (TODO, HACK, XXX) to errors
-  --ignore <glob>     ignore files matching the glob (repeatable)
+  --ignore <glob>     ignore files matching the glob (repeatable; negative
+                      '!' patterns are not supported)
   --json              machine-readable output
   --github            GitHub Actions annotations (::error::/::warning::)
   -h, --help          show this help
@@ -53,12 +54,22 @@ function parseArgs(argv) {
       return argv[i];
     };
     switch (arg) {
-      case '--marker':
-        args.markers.push(next());
+      case '--marker': {
+        const marker = next();
+        if (marker.trim().length === 0) {
+          throw new Error('--marker expects a non-empty marker name');
+        }
+        args.markers.push(marker.trim());
         break;
-      case '--ignore':
-        args.ignore.push(next());
+      }
+      case '--ignore': {
+        const glob = next();
+        if (glob.startsWith('!')) {
+          throw new Error(`negative --ignore patterns ('!…') are not supported: ${glob}`);
+        }
+        args.ignore.push(glob);
         break;
+      }
       case '--require-issue':
         args.requireIssue = true;
         break;

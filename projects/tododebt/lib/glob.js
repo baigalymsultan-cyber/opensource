@@ -11,6 +11,11 @@ export function globToRegExp(pattern) {
   if (typeof pattern !== 'string' || pattern.length === 0) {
     throw new Error(`invalid --ignore pattern: ${JSON.stringify(pattern)}`);
   }
+  if (pattern.startsWith('!')) {
+    // A negation pattern would otherwise compile to a literal that matches
+    // nothing — silently ignoring the caller's intent. Refuse loudly.
+    throw new Error(`negative --ignore patterns ('!…') are not supported: ${pattern}`);
+  }
   let body = pattern;
   const prefix = body.endsWith('/');
   if (prefix) body = body.slice(0, -1);
