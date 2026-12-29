@@ -4,12 +4,12 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, parseArgs, USAGE } from '../lib/cli.js';
-import { MIT_PLAIN, ISC, APACHE_2, GPL_3, BSD_2, spdxHeader } from './fixtures.js';
+import { MIT_PLAIN, ISC, APACHE_2, GPL_2, GPL_3, BSD_2, COMMONS_CLAUSE, spdxHeader } from './fixtures.js';
 
 const binPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'licgrep.js');
 
@@ -361,4 +361,156 @@ test('bin/licgrep.js end-to-end: --help exits 0 with usage', () => {
 test('bin/licgrep.js end-to-end: bad directory exits 2', () => {
   const result = spawnSync(process.execPath, [binPath, '/nonexistent/licgrep/path']);
   assert.equal(result.status, 2);
+});
+
+
+// --- regression coverage for the review findings ---
+
+test('MIT + Commons Clause: modified-license error finding, exit 1', () => {
+  const root = tree({
+    'LICENSE': `${MIT_PLAIN}\n\n${COMMONS_CLAUSE}`,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 1);
+  const finding = findingsIn(out, 'modified-license')[0];
+  assert.match(finding.message, /manual review required/);
+  assert.match(finding.message, /MIT/);
+  const license = JSON.parse(out).projects[0].files.find((f) => f.file === 'LICENSE');
+  assert.deepEqual([license.status, license.id], ['modified', 'MIT']);
+  assert.ok(license.confidence < 1);
+});
+
+test('clean MIT still exits 0 with confidence 1.0 (no false modified)', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  const license = JSON.parse(out).projects[0].files.find((f) => f.file === 'LICENSE');
+  assert.deepEqual([license.status, license.id, license.confidence], ['detected', 'MIT', 1]);
+});
+
+test('SPDX header with "X OR Y" expression matching detection: no header-mismatch', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+    'src/cli.js': `// ${spdxHeader('MIT OR Apache-2.0')}\nexport {};\n`,
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  assert.equal(findingsIn(out, 'header-mismatch').length, 0);
+  // the whole expression is shown in the table, not truncated to the first id
+  assert.match(out, /MIT OR Apache-2\.0/);
+});
+
+test('SPDX header with parenthesized expression: parsed, not invisible', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+    'src/cli.js': `// ${spdxHeader('(MIT OR Apache-2.0)')}\nexport {};\n`,
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  assert.equal(findingsIn(out, 'header-mismatch').length, 0);
+});
+
+test('header expression with no member matching detection: still a mismatch', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+    'src/cli.js': `// ${spdxHeader('(GPL-3.0 OR Apache-2.0)')}\nexport {};\n`,
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 1);
+  assert.equal(findingsIn(out, 'header-mismatch').length, 1);
+});
+
+test('package.json license "(MIT OR Apache-2.0)" matches detected MIT: exit 0', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: '(MIT OR Apache-2.0)' }),
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  assert.equal(findingsIn(out, 'license-mismatch').length, 0);
+});
+
+test('package.json license "GPL-2.0-or-later" matches detected GPL-2.0: exit 0', () => {
+  const root = tree({
+    'LICENSE': GPL_2,
+    'package.json': JSON.stringify({ name: 'app', license: 'GPL-2.0-or-later' }),
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  assert.equal(findingsIn(out, 'license-mismatch').length, 0);
+});
+
+test('SPDX header "GPL-2.0-only" matches detected GPL-2.0: no header-mismatch', () => {
+  const root = tree({
+    'LICENSE': GPL_2,
+    'package.json': JSON.stringify({ name: 'app', license: 'GPL-2.0' }),
+    'src/cli.js': `// ${spdxHeader('GPL-2.0-only')}\nexport {};\n`,
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  assert.equal(findingsIn(out, 'header-mismatch').length, 0);
+});
+
+test('broken symlink among source files: skipped-file warning, scan continues', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+    'src/good.js': `// ${spdxHeader('MIT')}\nexport {};\n`,
+  });
+  symlinkSync(join(root, 'src', 'missing-target.js'), join(root, 'src', 'broken.js'));
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 1); // warning fails by default, but the scan completed
+  const finding = findingsIn(out, 'skipped-file')[0];
+  assert.match(finding.message, /broken\.js/);
+  assert.match(finding.message, /not readable/);
+  // the good file was still checked
+  const parsed = JSON.parse(out);
+  assert.equal(parsed.projects[0].spdxHeaders.length, 1);
+});
+
+test('broken symlink with --errors-only: warning hidden, exit 0', () => {
+  const root = tree({
+    'LICENSE': MIT_PLAIN,
+    'package.json': JSON.stringify({ name: 'app', license: 'MIT' }),
+  });
+  symlinkSync(join(root, 'missing-target'), join(root, 'broken.js'));
+  const { code, out } = capture(['--json', '--errors-only'], root);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(out).findings, []);
+});
+
+test('NOTICE-only subdirectory is not a phantom project', () => {
+  const root = tree({
+    'LICENSE': APACHE_2,
+    'NOTICE': 'Copyright 2026 Author\n',
+    'package.json': JSON.stringify({ name: 'app', license: 'Apache-2.0' }),
+    'vendor/NOTICE': 'bundled component notices\n',
+  });
+  const { code, out } = capture(['--json'], root);
+  assert.equal(code, 0);
+  const parsed = JSON.parse(out);
+  assert.equal(parsed.projects.length, 1);
+  assert.equal(findingsIn(out, 'missing-license').length, 0);
+});
+
+test('multi-license summary lists every detected id per project', () => {
+  const root = tree({
+    'package.json': JSON.stringify({ name: 'root', license: 'MIT' }),
+    'LICENSE': MIT_PLAIN,
+    'packages/alpha/package.json': JSON.stringify({ name: 'alpha', license: 'MIT' }),
+    'packages/alpha/LICENSE': MIT_PLAIN,
+    'packages/alpha/COPYING': GPL_3,
+  });
+  const { out } = capture(['--json'], root);
+  const finding = findingsIn(out, 'multi-license-monorepo')[0];
+  // alpha contributes both detected ids, not just the first
+  assert.match(finding.message, /GPL-3\.0/);
+  assert.match(finding.message, /MIT/);
 });

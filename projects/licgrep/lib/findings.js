@@ -4,7 +4,7 @@
 //   warning — suspicious but not fatal
 //   info    — visibility only, never fails the run
 
-import { sameSpdxId } from './normalize.js';
+import { sameSpdxId, spdxExpressionIds, canonicalSpdxId } from './normalize.js';
 
 /**
  * @typedef {'error'|'warning'|'info'} Severity
@@ -14,6 +14,20 @@ import { sameSpdxId } from './normalize.js';
  * @property {string} project      project path or 'monorepo'
  * @property {string} message
  */
+
+/**
+ * Compare a declared value (SPDX header id or package.json.license) against
+ * the detected license. Accepts simple ids and minimal "X OR Y" expressions:
+ * an expression is consistent when ANY of its members matches the detection.
+ * @param {string} declared
+ * @param {string} detected
+ * @returns {boolean}
+ */
+function declaredMatches(declared, detected) {
+  const members = spdxExpressionIds(declared);
+  if (members.length === 0) return sameSpdxId(declared, detected);
+  return members.some((id) => sameSpdxId(canonicalSpdxId(id), detected));
+}
 
 /**
  * @param {WorkspaceReport} report
@@ -54,21 +68,30 @@ export function buildFindings(report) {
       });
     }
 
-    // Ambiguous text: manual review, never a guess.
+    // Ambiguous or modified text: manual review, never a guess.
     for (const file of licenseFiles) {
-      if (file.status !== 'ambiguous') continue;
-      const candidates = file.topCandidates.map((c) => c.id).join(', ');
-      findings.push({
-        severity: 'error',
-        type: 'ambiguous-license',
-        project: project.path,
-        message: `${file.file}: ambiguous license text: manual review required${candidates ? ` (closest: ${candidates})` : ''}`,
-      });
+      if (file.status === 'ambiguous') {
+        const candidates = file.topCandidates.map((c) => c.id).join(', ');
+        findings.push({
+          severity: 'error',
+          type: 'ambiguous-license',
+          project: project.path,
+          message: `${file.file}: ambiguous license text: manual review required${candidates ? ` (closest: ${candidates})` : ''}`,
+        });
+      } else if (file.status === 'modified') {
+        findings.push({
+          severity: 'error',
+          type: 'modified-license',
+          project: project.path,
+          message: `${file.file}: ${file.reason ?? 'modified license text: manual review required'}`,
+        });
+      }
     }
 
-    // SPDX headers vs detected license file.
+    // SPDX headers vs detected license file. Headers may carry minimal
+    // "X OR Y" expressions; the whole expression is shown in the message.
     const detected = fileIds.length === 1 ? fileIds[0] : null;
-    if (detected && headerIds.some((id) => !sameSpdxId(id, detected))) {
+    if (detected && headerIds.some((id) => !declaredMatches(id, detected))) {
       findings.push({
         severity: 'warning',
         type: 'header-mismatch',
@@ -94,7 +117,7 @@ export function buildFindings(report) {
           project: project.path,
           message: 'package.json has no "license" field',
         });
-      } else if (detected && !sameSpdxId(pkg.license, detected)) {
+      } else if (detected && !declaredMatches(pkg.license, detected)) {
         findings.push({
           severity: 'error',
           type: 'license-mismatch',
@@ -115,16 +138,30 @@ export function buildFindings(report) {
     }
   }
 
-  // Monorepo visibility: different licenses across projects.
+  // Files skipped during the scan (broken symlinks, oversized, binary):
+  // never fatal, but visible so the report explains what was not checked.
+  for (const { file, reason } of report.skippedFiles ?? []) {
+    findings.push({
+      severity: 'warning',
+      type: 'skipped-file',
+      project: 'monorepo',
+      message: `${file} was skipped (${reason}) — its license content was not checked`,
+    });
+  }
+
+  // Monorepo visibility: different licenses across projects. Every detected
+  // id per project is listed, not just the first.
   if (report.projects.length > 1) {
     const perProject = report.projects
-      .map((p) => ({ path: p.path, id: p.detectedIds[0] ?? null }))
-      .filter((p) => p.id);
+      .map((p) => ({ path: p.path, ids: p.detectedIds }))
+      .filter((p) => p.ids.length > 0);
     const distinct = new Map();
-    for (const { path, id } of perProject) {
-      const key = id.toLowerCase();
-      if (!distinct.has(key)) distinct.set(key, { id, projects: [] });
-      distinct.get(key).projects.push(path);
+    for (const { path, ids } of perProject) {
+      for (const id of ids) {
+        const key = id.toLowerCase();
+        if (!distinct.has(key)) distinct.set(key, { id, projects: [] });
+        if (!distinct.get(key).projects.includes(path)) distinct.get(key).projects.push(path);
+      }
     }
     if (distinct.size > 1) {
       const listing = [...distinct.values()]

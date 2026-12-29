@@ -6,6 +6,29 @@
 // this repository, does not mistake test data for real SPDX headers.
 export const spdxHeader = (id) => `SPDX-Licen\u0073e-Identifier: ${id}`;
 
+/**
+ * Commons Clause License Condition v1.0 — the canonical additive restriction
+ * appended to permissive licenses (Redis, Sentry, ...). Used to verify that
+ * "MIT + Commons Clause" is never reported as a clean MIT detection.
+ */
+export const COMMONS_CLAUSE = `Commons Clause License Condition v1.0
+
+The Software is provided to you by the Licensor under the License, as
+defined below, subject to the following condition.
+
+Without limiting other conditions in the License, the grant of rights
+under the License will not include, and the License does not grant to
+you, the right to Sell the Software.
+
+For purposes of the foregoing, "Sell" means practicing any or all of
+the rights granted to you under the License to provide to third parties,
+for a fee or other consideration (including without limitation fees for
+hosting or consulting/support services related to the Software), and
+"Software" means any software licensed to you under the License.
+
+License: the License means the license agreement attached to this
+notice, as modified by this Commons Clause License Condition.`;
+
 export const MIT = `MIT TEST LICENSE
 
 Copyright (c) 2026 Someone Somewhere

@@ -22,10 +22,46 @@ function isBinary(buf) {
   return buf.includes(0);
 }
 
-function readTextFile(absPath, maxBytes) {
-  const buf = readFileSync(absPath);
-  if (buf.length > maxBytes || isBinary(buf)) return null;
+/**
+ * Read a text file, tolerating unreadable files (broken symlinks, permission
+ * errors): returns null and records a skipped-file entry instead of throwing,
+ * so one bad file never fails the whole scan.
+ * @param {string} absPath
+ * @param {number} maxBytes
+ * @param {{file: string, reason: string}[]} skipped accumulator for unreadable files
+ * @param {string} relFile path shown in the skipped-file entry
+ * @returns {string|null}
+ */
+function readTextFileSafe(absPath, maxBytes, skipped, relFile) {
+  let buf;
+  try {
+    buf = readFileSync(absPath);
+  } catch (e) {
+    skipped.push({ file: relFile, reason: `not readable: ${e?.code ?? e?.message ?? e}` });
+    return null;
+  }
+  if (buf.length > maxBytes) {
+    skipped.push({ file: relFile, reason: `larger than ${maxBytes} bytes` });
+    return null;
+  }
+  if (isBinary(buf)) {
+    skipped.push({ file: relFile, reason: 'binary content' });
+    return null;
+  }
   return buf.toString('utf8');
+}
+
+/**
+ * A directory is a project when it carries a package.json or a license file
+ * (LICENSE/COPYING family). A NOTICE file alone is an attachment of some
+ * nearby project, not a project of its own — treating it as one would
+ * report a phantom "missing license" error for a subdirectory that merely
+ * holds a NOTICE.
+ * @param {{licenseFiles: string[], noticeFiles: string[], hasPackageJson: boolean}} facts
+ * @returns {boolean}
+ */
+function isProjectDir(facts) {
+  return facts.hasPackageJson || facts.licenseFiles.length > 0;
 }
 
 /**
@@ -54,7 +90,7 @@ function collectDirFacts(absRoot, relDir, out) {
     else if (LICENSE_FILE_RE.test(entry.name)) facts.licenseFiles.push(entry.name);
     else if (entry.name === 'package.json') facts.hasPackageJson = true;
   }
-  if (facts.licenseFiles.length || facts.noticeFiles.length || facts.hasPackageJson) {
+  if (isProjectDir(facts)) {
     out.set(relDir, facts);
   }
   return out;
@@ -113,6 +149,8 @@ export function scanWorkspace(root) {
   const dirFacts = collectDirFacts(absRoot, '.', new Map());
   const projectDirs = [...dirFacts.keys()].sort();
   const sourcesByProject = collectSourceFiles(absRoot, projectDirs);
+  /** @type {{file: string, reason: string}[]} files skipped during the scan */
+  const skippedFiles = [];
 
   const projects = projectDirs.map((relDir) => {
     const absDir = projectAbsolutePath(absRoot, relDir);
@@ -123,7 +161,7 @@ export function scanWorkspace(root) {
     const detectedById = new Map();
 
     for (const name of facts.licenseFiles) {
-      const raw = readTextFile(join(absDir, name), MAX_LICENSE_BYTES);
+      const raw = readTextFileSafe(join(absDir, name), MAX_LICENSE_BYTES, skippedFiles, relDir === '.' ? name : `${relDir}/${name}`);
       const result = raw === null
         ? { status: 'ambiguous', id: null, confidence: 0, topCandidates: [] }
         : detectFromText(raw);
@@ -136,7 +174,7 @@ export function scanWorkspace(root) {
 
     const spdxHeaders = [];
     for (const relFile of sourcesByProject.get(relDir) ?? []) {
-      const raw = readTextFile(join(absRoot, relFile), MAX_SOURCE_BYTES);
+      const raw = readTextFileSafe(join(absRoot, relFile), MAX_SOURCE_BYTES, skippedFiles, relFile);
       if (raw === null) continue;
       const ids = detectFromHeaders(raw);
       if (ids.length) spdxHeaders.push({ file: projectRelFile(relDir, relFile), ids });
@@ -164,5 +202,5 @@ export function scanWorkspace(root) {
     };
   });
 
-  return { root: absRoot, relativeRoot: relative('.', absRoot) || '.', projects, findings: [] };
+  return { root: absRoot, relativeRoot: relative('.', absRoot) || '.', projects, skippedFiles, findings: [] };
 }
